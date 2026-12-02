@@ -1,0 +1,10 @@
+# Payment Reconciliation
+
+Match a payment processor's export against the general ledger, explain every break, and keep an
+audit trail. Work in progress: see `plans/` and `docs/`.
+
+```bash
+uv sync
+uv run pytest
+uv run marimo run notebooks/app.py
+```
