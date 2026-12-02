@@ -1,5 +1,7 @@
 # Payment Reconciliation
 
+[![CI](https://github.com/mprathirao-stack/payment-reconciliation/actions/workflows/ci.yml/badge.svg)](https://github.com/mprathirao-stack/payment-reconciliation/actions/workflows/ci.yml)
+
 Match a payment processor's export against the general ledger, explain every break, and keep an
 audit trail. Work in progress: see `plans/` and `docs/`.
 

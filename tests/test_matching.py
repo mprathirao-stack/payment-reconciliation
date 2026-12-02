@@ -172,11 +172,10 @@ def test_generated_month_matches_everything_except_planted_breaks() -> None:
     truth = data.truth
 
     planted_ledger = set(truth.filter(pl.col("side") == "ledger")["record_id"])
-    planted_charges = set(truth.filter(pl.col("cause") == "missing_in_ledger")["record_id"])
+    planted_processor = set(truth.filter(pl.col("side") == "processor")["record_id"])
 
-    # Every planted ledger break is left for step 4 to explain; no clean ledger row is.
-    leftover_gl = result.unmatched_ledger.filter(pl.col("kind") != "fee")
-    assert set(leftover_gl["record_id"]) == planted_ledger
+    # Every planted ledger break is left over, and no clean ledger entry (fees included) is.
+    assert set(result.unmatched_ledger["record_id"]) == planted_ledger
 
     # Charges whose ledger entry was broken stay open too; every other record matched.
     broken_refs = set(
@@ -187,9 +186,10 @@ def test_generated_month_matches_everything_except_planted_breaks() -> None:
             pl.col("reference").is_in(list(broken_refs)), pl.col("type") == "charge"
         )["txn_id"]
     )
-    assert set(result.unmatched_processor["record_id"]) == planted_charges | broken_charges
+    assert set(result.unmatched_processor["record_id"]) == planted_processor | broken_charges
 
     # Both rules do real work on realistic data.
     rules = dict(result.matches.group_by("rule").len().iter_rows())
     assert rules["exact"] > 100
     assert rules["tolerant"] > 30
+    assert rules["rollup"] == data.processor.filter(pl.col("type") == "payout").height - 3
