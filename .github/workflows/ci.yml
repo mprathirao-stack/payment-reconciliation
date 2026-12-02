@@ -16,3 +16,11 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run ty check
       - run: uv run pytest
+
+  browser-versions:
+    # The demo runs in the browser on older Polars/DuckDB; the engine must work there too.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: scripts/test-browser-versions.sh

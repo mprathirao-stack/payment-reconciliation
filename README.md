@@ -6,6 +6,7 @@ audit trail. Work in progress: see `plans/` and `docs/`.
 ```bash
 uv sync
 uv run pytest
+scripts/test-browser-versions.sh                  # same tests on the demo's versions
 uv run payment-reconciliation generate --seed 7   # writes data/sample/*.csv
 uv run marimo run notebooks/app.py
 ```
