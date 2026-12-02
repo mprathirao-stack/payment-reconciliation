@@ -7,6 +7,10 @@ import duckdb
 import polars as pl
 
 from payment_reconciliation import synthetic
+from payment_reconciliation.audit import audit_trail
+from payment_reconciliation.matching import Settings
+from payment_reconciliation.reconcile import reconcile
+from payment_reconciliation.scorecard import scorecard
 
 
 def engine_versions() -> dict[str, str]:
@@ -21,6 +25,12 @@ def main(argv: list[str] | None = None) -> None:
     gen.add_argument("--seed", type=int, default=7)
     gen.add_argument("--charges", type=int, default=300)
     gen.add_argument("--out", type=Path, default=Path("data/sample"))
+    rec = commands.add_parser("reconcile", help="match two CSVs; print the scorecard")
+    rec.add_argument("--processor", type=Path, default=Path("data/sample/processor.csv"))
+    rec.add_argument("--ledger", type=Path, default=Path("data/sample/ledger.csv"))
+    rec.add_argument("--days", type=int, default=3, help="date window in days")
+    rec.add_argument("--cents", type=int, default=1, help="amount tolerance in cents")
+    rec.add_argument("--audit", type=Path, help="also write the audit trail to this CSV")
     commands.add_parser("versions", help="print library versions")
     args = parser.parse_args(argv)
 
@@ -28,6 +38,27 @@ def main(argv: list[str] | None = None) -> None:
         data = synthetic.generate(seed=args.seed, n_charges=args.charges)
         for path in synthetic.write(data, args.out):
             print(path)
+    elif args.command == "reconcile":
+        _reconcile(args)
     else:
         for name, version in engine_versions().items():
             print(f"{name} {version}")
+
+
+def _reconcile(args: argparse.Namespace) -> None:
+    processor = pl.read_csv(args.processor, try_parse_dates=True)
+    ledger = pl.read_csv(args.ledger, try_parse_dates=True)
+    result = reconcile(processor, ledger, Settings(args.days, args.cents))
+    audit = audit_trail(result)
+    card = scorecard(audit)
+    head = card.headline.row(0, named=True)
+    print(f"As of {card.as_of}: {head['match_rate_pct']}% of records matched")
+    print(
+        f"{head['open_issues']} open issues worth ${head['open_issue_cents'] / 100:,.2f}; "
+        f"oldest {head['oldest_issue_days']} days\n"
+    )
+    with pl.Config(tbl_hide_dataframe_shape=True, tbl_hide_column_data_types=True):
+        print(card.summary, card.by_cause, card.aging, sep="\n\n")
+    if args.audit:
+        audit.write_csv(args.audit)
+        print(f"\nAudit trail: {args.audit} ({audit.height} rows)")

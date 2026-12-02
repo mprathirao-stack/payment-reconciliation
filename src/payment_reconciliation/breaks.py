@@ -25,6 +25,9 @@ import polars as pl
 
 from payment_reconciliation.matching import Settings
 
+# Causes where both sides are flagged and point at each other. Each counts as one issue.
+PAIRED_CAUSES = frozenset({"timing", "fx", "amount_mismatch"})
+
 BREAK_COLUMNS = (
     "side",
     "record_id",
