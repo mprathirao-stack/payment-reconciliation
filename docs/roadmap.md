@@ -1,0 +1,23 @@
+# Roadmap
+
+## v1: done (December 2026)
+- [x] Seeded synthetic month with planted breaks and an answer key
+- [x] Matching in three passes: exact, tolerant, payout fee rollup
+- [x] A likely cause and explanation for every break
+- [x] Audit trail and SQL controls scorecard
+- [x] marimo app, with the sample or your own CSVs, running in the browser
+- [x] CI on current library versions and on the browser's versions
+- [ ] Live demo on Cloudflare Pages
+
+## v2: three-way match
+- Bank statement as a third source: processor payout → ledger cash → bank deposit
+- Matching across currencies with daily FX rates; explain FX breaks down to the rate used
+
+## v3: from report to workflow
+- Assign, comment on and clear breaks with a reason; sign-off by a reviewer
+- Carry open breaks from one run to the next and report how long each stays open
+- Suggested matches from a model, shown next to the rules, never applied automatically
+
+## Success measures
+- Every planted break found with its cause, and no false alarms, on every commit (in place)
+- Someone new to the project can explain a break from the app in under a minute

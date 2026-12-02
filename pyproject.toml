@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Match a payment processor export against the general ledger, explain every break, and keep an audit trail."
 readme = "README.md"
 license = "MIT"
+authors = [
+    { name = "mprathirao-stack", email = "260183812+mprathirao-stack@users.noreply.github.com" }
+]
 requires-python = ">=3.14"
 dependencies = [
     "duckdb>=1.5.1",
