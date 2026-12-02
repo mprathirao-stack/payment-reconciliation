@@ -11,5 +11,6 @@ uv run pytest
 scripts/test-browser-versions.sh                  # same tests on the demo's versions
 uv run payment-reconciliation generate --seed 7   # writes data/sample/*.csv
 uv run payment-reconciliation reconcile --audit audit.csv   # scorecard + audit trail
-uv run marimo run notebooks/app.py
+uv run marimo run notebooks/app.py                         # the app, locally
+scripts/build-site.sh                                      # static in-browser demo in site/
 ```

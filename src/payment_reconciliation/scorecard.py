@@ -12,6 +12,19 @@ from datetime import date
 
 import duckdb
 import polars as pl
+import pyarrow as pa
+
+from payment_reconciliation.audit import AUDIT_COLUMNS
+
+# Column types for the table DuckDB reads (see _as_arrow).
+_ARROW_TYPES = {
+    "date": pa.date32(),
+    "amount_cents": pa.int64(),
+    "primary_break": pa.bool_(),
+    "date_window_days": pa.int64(),
+    "amount_tolerance_cents": pa.int64(),
+}
+AUDIT_ARROW_SCHEMA = pa.schema([(c, _ARROW_TYPES.get(c, pa.string())) for c in AUDIT_COLUMNS])
 
 # Per side: how many records and how much value matched, and what is left over.
 SUMMARY_SQL = """
@@ -81,6 +94,16 @@ from audit
 """
 
 
+def _as_arrow(audit: pl.DataFrame) -> pa.Table:
+    """The audit trail as an Arrow table built from plain Python values.
+
+    DuckDB reads Arrow. Polars' own Arrow export crashes ("capacity overflow") on text columns in
+    the browser's 32-bit WebAssembly build, so the table is rebuilt from Python lists with a fixed
+    schema instead. It costs a little speed and works the same locally and in the browser.
+    """
+    return pa.table(audit.select(AUDIT_COLUMNS).to_dict(as_series=False), schema=AUDIT_ARROW_SCHEMA)
+
+
 @dataclass(frozen=True)
 class Scorecard:
     as_of: date
@@ -96,7 +119,7 @@ def scorecard(audit: pl.DataFrame, as_of: date | None = None) -> Scorecard:
         latest = audit["date"].max()
         as_of = latest if isinstance(latest, date) else date.today()
     con = duckdb.connect()
-    con.register("audit", audit)
+    con.register("audit", _as_arrow(audit))
 
     def run(sql: str) -> pl.DataFrame:
         params = {"as_of": as_of} if "$as_of" in sql else None

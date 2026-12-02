@@ -6,5 +6,5 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$(mktemp -d)"
 PYTHONPATH="$root/src" uv run --no-project --isolated --python 3.14 \
-  --with 'polars==1.33.1' --with 'duckdb==1.5.1' --with pyarrow --with pytest \
+  --with 'polars==1.33.1' --with 'duckdb==1.5.1' --with pyarrow --with pytest --with marimo \
   python -m pytest -q -p no:cacheprovider --rootdir "$root" "$root/tests"
