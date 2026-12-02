@@ -1,0 +1,22 @@
+cause,side,record_id,reference,amount,note
+amount_mismatch,ledger,JE-000019,ORD-10019,35.52,ledger amount off by +16.13
+amount_mismatch,ledger,JE-000201,ORD-10201,162.63,ledger amount off by -14.97
+amount_mismatch,ledger,JE-000266,ORD-10266,227.24,ledger amount off by +1.13
+duplicate,ledger,JE-000378,ORD-10032,410.67,second entry for JE-000032
+duplicate,ledger,JE-000379,ORD-10013,375.57,second entry for JE-000013
+duplicate,ledger,JE-000380,ORD-10107,267.43,second entry for JE-000107
+fx,ledger,JE-000125,ORD-10125,319.83,ledger booked EUR 296.14 instead of USD 319.83
+fx,ledger,JE-000142,ORD-10142,114.47,ledger booked EUR 105.99 instead of USD 114.47
+fx,ledger,JE-000230,ORD-10230,301.33,ledger booked EUR 279.01 instead of USD 301.33
+missing_at_processor,ledger,JE-000381,ORD-90000,209.28,ledger sale with no processor charge
+missing_at_processor,ledger,JE-000382,ORD-90001,132.09,ledger sale with no processor charge
+missing_at_processor,ledger,JE-000383,ORD-90002,309.81,ledger sale with no processor charge
+missing_in_ledger,processor,txn_00045,ORD-10045,404.08,charge never booked in the ledger
+missing_in_ledger,processor,txn_00228,ORD-10228,186.48,charge never booked in the ledger
+missing_in_ledger,processor,txn_00269,ORD-10269,478.26,charge never booked in the ledger
+timing,ledger,JE-000016,ORD-10016,45.54,booked 8 days after the charge
+timing,ledger,JE-000168,ORD-10168,432.93,booked 8 days after the charge
+timing,ledger,JE-000223,ORD-10223,352.81,booked 9 days after the charge
+unbooked_fee,processor,txn_p0003,po_0003,-164.92,fees of 164.92 for this payout never booked
+unbooked_fee,processor,txn_p0007,po_0007,-53.00,fees of 53.00 for this payout never booked
+unbooked_fee,processor,txn_p0016,po_0016,-83.87,fees of 83.87 for this payout never booked
