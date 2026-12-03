@@ -1,5 +1,7 @@
 # Roadmap
 
+Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/payment-reconciliation/milestones?state=all) for each stage below, and [issues](https://github.com/mprathirao-stack/payment-reconciliation/issues) for the work in each.
+
 ## v1: done (December 2026)
 - [x] Seeded synthetic month with planted breaks and an answer key
 - [x] Matching in three passes: exact, tolerant, payout fee rollup
