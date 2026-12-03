@@ -14,8 +14,9 @@ evidence of how every item was cleared.
 
 ## What it does (v1)
 1. Loads a processor export and a ledger export (built-in synthetic data, or your own CSVs).
-2. Matches in passes: exact (reference + amount), then tolerant (date window, amount net of fees),
-   then many-to-one (payout vs the charges it settles).
+2. Matches in passes: exact (kind, reference, currency, amount and day), then tolerant (within the
+   date window and amount tolerance), then fee rollup (a payout's summed processor fees vs the
+   ledger's one fee entry).
 3. Labels every unmatched item with a likely cause: timing, fee not booked, missing in ledger,
    missing at processor, duplicate, amount mismatch, FX.
 4. Writes an audit trail: one row per decision with the rule, the inputs and the reason; CSV export.
