@@ -90,13 +90,13 @@ def _(ledger_file, processor_file, seed, source, tolerance, window):
     _inputs = (
         [seed]
         if source.value.startswith("Sample")
-        else [mo.hstack([processor_file, ledger_file], justify="start")]
+        else [mo.hstack([processor_file, ledger_file], justify="start", wrap=True)]
     )
     mo.vstack(
         [
             source,
             *_inputs,
-            mo.hstack([window, tolerance], justify="start", gap=2),
+            mo.hstack([window, tolerance], justify="start", gap=2, wrap=True),
             mo.md(
                 "<small>Wider limits match more automatically, but risk pairing records "
                 "that aren't the same transaction.</small>"
@@ -156,7 +156,8 @@ def _(card, warnings):
                         label=f"Oldest issue (as of {card.as_of})",
                     ),
                 ],
-                widths="equal",
+                wrap=True,  # two by two on a phone instead of a cut-off row
+                gap=1.5,
             ),
         ]
     )
@@ -264,6 +265,7 @@ def _(audit, card, ledger, processor, rec):
                             ),
                         ],
                         justify="start",
+                        wrap=True,
                     ),
                     mo.ui.table(processor, page_size=10, selection=None, label="Processor"),
                     mo.ui.table(ledger, page_size=10, selection=None, label="Ledger"),
