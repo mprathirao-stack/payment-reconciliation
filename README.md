@@ -10,8 +10,9 @@ and accounting teams who reconcile card activity at month-end close.
 
 ![The app on the synthetic sample month: 96.0% of records matched, 21 open issues, all 21 planted mistakes found](docs/img/app.png)
 
-**Try it:** the app runs entirely in your browser (no server; uploaded files never leave the page).
-Run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds).
+**Try it:** run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
+static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
+never leave the page.
 
 ## Why I built this
 
