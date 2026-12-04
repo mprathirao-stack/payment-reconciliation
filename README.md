@@ -10,7 +10,7 @@ and accounting teams who reconcile card activity at month-end close.
 
 ![The app on the synthetic sample month: 96.0% of records matched, 21 open issues, all 21 planted mistakes found, and the button to download the breaks as a work list](docs/img/app.png)
 
-**Try it:** run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
+**Try it live at [recon.mprathi.com](https://recon.mprathi.com)**, or run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
 static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
 never leave the page. To try your own data, download the two CSV templates from the app's upload
 panel; every upload is checked first, and problems are listed with their line numbers.
@@ -71,6 +71,7 @@ uv run pytest                                      # tests
 scripts/test-browser-versions.sh                   # the same tests on the browser's versions
 uv run payment-reconciliation generate --seed 42   # a new synthetic month in data/sample/
 scripts/build-site.sh                              # the static in-browser demo, in site/
+cf deploy site                                     # publish site/ (Cloudflare's cf CLI; cloudflare.config.ts)
 ```
 
 **Tech stack:** Python · Polars · DuckDB (SQL) · pyarrow · marimo (WebAssembly) · pytest · uv · ruff · ty · GitHub Actions

@@ -9,7 +9,7 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] Audit trail and SQL controls scorecard
 - [x] marimo app, with the sample or your own CSVs, running in the browser
 - [x] CI on current library versions and on the browser's versions
-- [ ] Live demo on Cloudflare Pages
+- [x] Live demo at [recon.mprathi.com](https://recon.mprathi.com) (static files on Cloudflare)
 
 ## v1.1: ready for visitors (December 2026)
 - [x] Upload checks: every unreadable date or amount and every blank required value, by line
