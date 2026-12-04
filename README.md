@@ -8,7 +8,7 @@ Matches a payment processor's export against the general ledger, explains every 
 likely cause, and keeps an audit trail of every decision. Built for finance operations, payments
 and accounting teams who reconcile card activity at month-end close.
 
-![The app on the synthetic sample month: 96.0% of records matched, 21 open issues, all 21 planted mistakes found](docs/img/app.png)
+![The app on the synthetic sample month: 96.0% of records matched, 21 open issues, all 21 planted mistakes found, and the button to download the breaks as a work list](docs/img/app.png)
 
 **Try it:** run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
 static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
@@ -123,7 +123,9 @@ flowchart LR
 
 Amounts are signed the same way on both sides: money into the processor balance is positive,
 money out (refunds, fees, payouts) negative; the app warns when most money-out rows are positive
-(a debit/credit export). `fee` and `payout_id` are optional; without them ledger fee entries
+(a debit/credit export). Money is shown in the processor's currency ($ for USD, otherwise the
+code, such as EUR); a processor file in several currencies is shown at face value, labelled as
+mixed. `fee` and `payout_id` are optional; without them ledger fee entries
 can't be matched and show as breaks. Dates are `YYYY-MM-DD`; a time and time zone after the date
 are ignored, so each record keeps the calendar date written in the file. Amounts may carry a `$`
 and thousands commas.

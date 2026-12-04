@@ -16,6 +16,7 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] CSV templates to download from the upload panel (they reconcile cleanly as they are)
 - [x] Downloadable work list: one row per issue, with owner, status and resolution columns
 - [x] Planted-break check reports false alarms as well as misses
+- [x] Money labelled in the data's currency; four tabs that fit a phone screen
 - [x] Fixes: the app now draws a run with nothing to clear; a copy of an unmatched entry is a
       duplicate, not "missing"; timestamps and leading-zero ids in uploads
 
