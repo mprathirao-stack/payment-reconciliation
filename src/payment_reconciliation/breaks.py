@@ -7,8 +7,8 @@ Leftover ledger entries are explained first, because most breaks show up there:
    - amount within tolerance, date outside it -> ``timing``
    - otherwise                                -> ``amount_mismatch``
    The counterpart gets the same cause, so both sides of a break carry one label.
-2. No counterpart, but an already-matched ledger entry has the same kind, reference and
-   amount -> ``duplicate``.
+2. No counterpart, but another ledger entry (already matched, or explained earlier in this
+   pass) has the same kind, reference, currency and amount -> ``duplicate``.
 3. Otherwise -> ``missing_at_processor``.
 
 Processor records still unexplained after that:
@@ -63,10 +63,19 @@ def classify_breaks(
     matched_gl = ledger.join(
         matches.select("kind", pl.col("ledger_id").alias("record_id")), on=["kind", "record_id"]
     )
-    matched_keys: dict[tuple[str, str, int], str] = {}
+
+    def key(row: dict) -> tuple[str, str, str, int]:
+        return (row["kind"], row["reference"], row["currency"], row["amount_cents"])
+
+    matched_keys: dict[tuple[str, str, str, int], str] = {}
     for row in matched_gl.iter_rows(named=True):
-        key = (row["kind"], row["reference"], row["amount_cents"])
-        matched_keys.setdefault(key, row["record_id"])
+        matched_keys.setdefault(key(row), row["record_id"])
+    # Ledger breaks already explained, so a copy of one of them is still seen as a duplicate.
+    seen_keys: dict[tuple[str, str, str, int], str] = {}
+    # Processor records already matched, by kind and reference: says why an entry has no partner.
+    matched_processor = {
+        (m["kind"], m["reference"]): m["ledger_id"] for m in matches.iter_rows(named=True)
+    }
 
     rows: list[dict] = []
 
@@ -86,6 +95,7 @@ def classify_breaks(
         )
 
     for gl in unmatched_ledger.sort("date", "record_id").iter_rows(named=True):
+        seen_keys.setdefault(key(gl), gl["record_id"])
         candidates = [
             p
             for p in open_processor
@@ -120,17 +130,31 @@ def classify_breaks(
             else:
                 cause = "amount_mismatch"
                 text = (
-                    f"Ledger has {_money(gl['amount_cents'])}, the processor "
-                    f"{_money(p['amount_cents'])}: {diff / 100:+,.2f}."
+                    f"Ledger has {_money(gl['amount_cents'], gl['currency'])}, the processor "
+                    f"{_money(p['amount_cents'], p['currency'])}: {diff / 100:+,.2f}."
                 )
             add("ledger", gl, cause, p["record_id"], text)
             add("processor", p, cause, gl["record_id"], text)
             continue
 
-        original = matched_keys.get((gl["kind"], gl["reference"], gl["amount_cents"]))
+        original = matched_keys.get(key(gl))
+        earlier = seen_keys[key(gl)]
+        already = (gl["kind"], gl["reference"])
         if original is not None:
             text = f"Same reference and amount as {original}, which is already matched."
             add("ledger", gl, "duplicate", original, text)
+        elif earlier != gl["record_id"]:
+            text = (
+                f"Same reference and amount as {earlier}, which is also unmatched; "
+                "clear that one first."
+            )
+            add("ledger", gl, "duplicate", earlier, text)
+        elif already in matched_processor:
+            text = (
+                f"The processor's {gl['kind']} for {gl['reference']} is already matched to "
+                f"{matched_processor[already]}, so nothing is left to match this entry."
+            )
+            add("ledger", gl, "missing_at_processor", None, text)
         else:
             text = f"No processor record with reference {gl['reference']}."
             add("ledger", gl, "missing_at_processor", None, text)
