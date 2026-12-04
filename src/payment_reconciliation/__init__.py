@@ -11,6 +11,7 @@ from payment_reconciliation import synthetic
 from payment_reconciliation.audit import audit_trail
 from payment_reconciliation.inputs import InputError, prepare, read_csv_bytes
 from payment_reconciliation.matching import Settings
+from payment_reconciliation.money import format_money, run_currency
 from payment_reconciliation.reconcile import reconcile
 from payment_reconciliation.scorecard import scorecard
 
@@ -61,10 +62,11 @@ def _reconcile(args: argparse.Namespace) -> None:
     audit = audit_trail(result)
     card = scorecard(audit)
     head = card.headline.row(0, named=True)
+    money = format_money(head["open_issue_cents"], run_currency(files.processor["currency"]))
     print(f"As of {card.as_of}: {head['match_rate_pct']}% of records matched")
     print(
-        f"{head['open_issues']} open issues worth ${head['open_issue_cents'] / 100:,.2f}; "
-        f"oldest {head['oldest_issue_days']} days\n"
+        f"{head['open_issues']} open issue{'' if head['open_issues'] == 1 else 's'} worth "
+        f"{money}; oldest {head['oldest_issue_days']} days\n"
     )
     with pl.Config(tbl_hide_dataframe_shape=True, tbl_hide_column_data_types=True):
         print(card.summary, card.by_cause, card.aging, sep="\n\n")

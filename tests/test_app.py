@@ -40,4 +40,18 @@ def test_app_tables_render_when_there_is_nothing_to_clear() -> None:
     )
     card = scorecard(audit_trail(reconcile(files.processor, files.ledger)))
     for table in (card.by_cause, card.aging, card.summary):
-        assert module.with_dollars(table).height == table.height
+        assert module.with_money(table, "USD").height == table.height
+
+
+def test_app_labels_money_in_the_uploaded_currency() -> None:
+    import polars as pl
+
+    spec = importlib.util.spec_from_file_location("reconciliation_app", APP)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    frame = pl.DataFrame({"cause": ["fx"], "value_cents": [12345]})
+    assert module.with_money(frame, "EUR").to_dicts() == [
+        {"cause": "FX / currency", "value (EUR)": 123.45}
+    ]

@@ -31,22 +31,16 @@ with app.setup:
         read_csv_bytes,
     )
     from payment_reconciliation.matching import Settings
+    from payment_reconciliation.money import MIXED, format_money, in_units, run_currency
     from payment_reconciliation.reconcile import reconcile
     from payment_reconciliation.scorecard import scorecard
     from payment_reconciliation.synthetic import check_against_truth, generate
 
 
 @app.function
-def with_dollars(frame: pl.DataFrame) -> pl.DataFrame:
-    """Show every *_cents column as dollars, named "<name> ($)", and causes as plain labels."""
-    out = frame.select(
-        [
-            (pl.col(c) / 100).round(2).alias(c.removesuffix("_cents") + " ($)")
-            if c.endswith("_cents")
-            else pl.col(c)
-            for c in frame.columns
-        ]
-    )
+def with_money(frame: pl.DataFrame, currency: str | None) -> pl.DataFrame:
+    """Show every *_cents column in the run's currency, "<name> ($)", and causes as labels."""
+    out = in_units(frame, currency)
     if "cause" in out.columns:
         out = out.with_columns(pl.col("cause").replace(CAUSE_LABELS))
     return out
@@ -168,13 +162,15 @@ def _(ledger, processor, tolerance, window):
     rec = reconcile(processor, ledger, Settings(int(window.value), int(tolerance.value)))
     audit = audit_trail(rec)
     card = scorecard(audit)
-    return audit, card, rec
+    currency = run_currency(processor["currency"])
+    return audit, card, currency, rec
 
 
 @app.cell
-def _(card, warnings):
+def _(card, currency, warnings):
     _h = card.headline.row(0, named=True)
     _oldest = _h["oldest_issue_days"]
+    _age = "none" if _oldest is None else f"{_oldest} day{'' if _oldest == 1 else 's'}"
     mo.vstack(
         [
             *[mo.callout(mo.md(w), kind="warn") for w in warnings],
@@ -182,9 +178,13 @@ def _(card, warnings):
                 [
                     mo.stat(f"{_h['match_rate_pct']}%", label="Records matched"),
                     mo.stat(str(_h["open_issues"]), label="Open issues"),
-                    mo.stat(f"${_h['open_issue_cents'] / 100:,.2f}", label="Value of open issues"),
                     mo.stat(
-                        "none" if _oldest is None else f"{_oldest} days",
+                        format_money(_h["open_issue_cents"], currency),
+                        label="Value of open issues"
+                        + ("" if currency else f" ({MIXED}, face value)"),
+                    ),
+                    mo.stat(
+                        _age,
                         label=f"Oldest issue (as of {card.as_of})",
                     ),
                 ],
@@ -224,11 +224,13 @@ def _(rec, truth):
 
 
 @app.cell
-def _(audit, card, ledger, processor, rec):
-    _breaks = with_dollars(
+def _(audit, card, currency, ledger, processor, rec):
+    # Each break keeps its own currency: an FX break's ledger side is in the booked currency.
+    _breaks = with_money(
         rec.breaks.select(
             "cause",
-            "amount_cents",
+            (pl.col("amount_cents") / 100).round(2).alias("amount"),
+            "currency",
             "explanation",
             "side",
             "record_id",
@@ -236,7 +238,8 @@ def _(audit, card, ledger, processor, rec):
             "date",
             "counterpart_id",
             "kind",
-        )
+        ),
+        currency,
     )
     _matches = rec.matches.group_by("rule").len("records").sort("rule")
     _how = mo.md(r"""
@@ -257,7 +260,7 @@ def _(audit, card, ledger, processor, rec):
     **4. Keep the evidence.** The audit trail has one row per record with the rule or cause, the
     counterpart, the reason and the settings used. The scorecard is SQL over that trail.
     """)
-    mo.ui.tabs(
+    _tabs = mo.ui.tabs(
         {
             "Breaks": mo.vstack(
                 [
@@ -275,12 +278,15 @@ def _(audit, card, ledger, processor, rec):
                     mo.ui.table(_breaks, page_size=15, selection=None),
                 ]
             ),
-            "By cause": mo.ui.table(with_dollars(card.by_cause), selection=None),
-            "Aging": mo.ui.table(with_dollars(card.aging), selection=None),
-            "By side": mo.vstack(
+            "Scorecard": mo.vstack(
                 [
-                    mo.ui.table(with_dollars(card.summary), selection=None),
-                    mo.md("Matches by rule"),
+                    mo.md("**Open issues by cause**"),
+                    mo.ui.table(with_money(card.by_cause, currency), selection=None),
+                    mo.md("**Open issues by age**"),
+                    mo.ui.table(with_money(card.aging, currency), selection=None),
+                    mo.md("**Each side, matched and left over**"),
+                    mo.ui.table(with_money(card.summary, currency), selection=None),
+                    mo.md("**Matches by rule**"),
                     mo.ui.table(_matches, selection=None),
                 ]
             ),
@@ -292,7 +298,7 @@ def _(audit, card, ledger, processor, rec):
                         mimetype="text/csv",
                         label="Download audit trail (CSV)",
                     ),
-                    mo.ui.table(with_dollars(audit), page_size=15, selection=None),
+                    mo.ui.table(with_money(audit, currency), page_size=15, selection=None),
                 ]
             ),
             "Data": mo.vstack(
@@ -319,9 +325,10 @@ def _(audit, card, ledger, processor, rec):
                     mo.ui.table(ledger, page_size=10, selection=None, label="Ledger"),
                 ]
             ),
-            "How it works": _how,
         }
     )
+    # Four short tabs fit a phone; the explanation sits below them rather than in a fifth tab.
+    mo.vstack([_tabs, mo.accordion({"How it works": _how})])
 
 
 if __name__ == "__main__":
