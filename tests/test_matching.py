@@ -82,7 +82,9 @@ def test_one_cent_difference_matches_two_cents_does_not() -> None:
     one = match(proc(("t1", "charge", 0, 25.00)), gl(("J1", "sale", 0, 25.01)))
     two = match(proc(("t1", "charge", 0, 25.00)), gl(("J1", "sale", 0, 25.02)))
     assert pairs(one) == [("tolerant", "t1", "J1")]
-    assert one.matches["reason"][0] == "Same reference; amounts differ by $+0.01, within tolerance."
+    assert (
+        one.matches["reason"][0] == "Same reference; amounts differ by USD +0.01, within tolerance."
+    )
     assert pairs(two) == []
 
 
@@ -103,7 +105,8 @@ def test_zero_window_and_tolerance_allow_only_exact_matches() -> None:
 def test_reason_describes_date_and_amount_differences() -> None:
     result = match(proc(("t1", "charge", 0, 25.00)), gl(("J1", "sale", -1, 24.99)))
     assert result.matches["reason"][0] == (
-        "Same reference; ledger booked 1 day earlier; amounts differ by $-0.01, within tolerance."
+        "Same reference; ledger booked 1 day earlier; "
+        "amounts differ by USD -0.01, within tolerance."
     )
 
 
@@ -193,3 +196,29 @@ def test_generated_month_matches_everything_except_planted_breaks() -> None:
     assert rules["exact"] > 100
     assert rules["tolerant"] > 30
     assert rules["rollup"] == data.processor.filter(pl.col("type") == "payout").height - 3
+
+
+def test_timestamps_are_matched_on_their_calendar_date() -> None:
+    from datetime import datetime
+
+    p = pl.DataFrame(
+        {
+            "txn_id": ["t1"],
+            "type": ["charge"],
+            "created_on": [datetime(2026, 11, 10, 23, 59)],
+            "amount": [25.0],
+            "currency": ["USD"],
+            "reference": ["ORD-1"],
+        }
+    )
+    g = pl.DataFrame(
+        {
+            "entry_id": ["J1"],
+            "posted_on": ["2026-11-10"],
+            "kind": ["sale"],
+            "amount": [25.0],
+            "currency": ["USD"],
+            "reference": ["ORD-1"],
+        }
+    )
+    assert match(processor_items(p), ledger_items(g)).matches["rule"].to_list() == ["exact"]

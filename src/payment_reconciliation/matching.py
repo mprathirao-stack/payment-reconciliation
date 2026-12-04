@@ -68,10 +68,13 @@ class MatchResult:
 
 
 def _to_date(frame: pl.DataFrame, column: str) -> pl.Expr:
-    """Accept dates already parsed or as ISO text (as in an uploaded CSV)."""
-    if frame.schema[column] == pl.Date:
+    """Accept dates already parsed, timestamps (kept as their calendar date) or ISO text."""
+    dtype = frame.schema[column]
+    if dtype == pl.Date:
         return pl.col(column)
-    return pl.col(column).cast(pl.String).str.to_date()
+    if isinstance(dtype, pl.Datetime):
+        return pl.col(column).dt.date()
+    return pl.col(column).cast(pl.String).str.slice(0, 10).str.to_date("%Y-%m-%d")
 
 
 def _cents(column: str) -> pl.Expr:
@@ -181,7 +184,9 @@ RULES: tuple[tuple[str, Callable[[pl.DataFrame, Settings], pl.DataFrame]], ...] 
 )
 
 
-def _reason(rule: str, days_apart: int, amount_diff_cents: int, n: int, reference: str) -> str:
+def _reason(
+    rule: str, days_apart: int, amount_diff_cents: int, n: int, reference: str, currency: str
+) -> str:
     if rule == "exact":
         return "Same reference, amount and day."
     if rule == "rollup":
@@ -195,7 +200,7 @@ def _reason(rule: str, days_apart: int, amount_diff_cents: int, n: int, referenc
         when = "later" if days_apart > 0 else "earlier"
         parts.append(f"ledger booked {abs(days_apart)} {word} {when}")
     if amount_diff_cents:
-        parts.append(f"amounts differ by ${amount_diff_cents / 100:+.2f}")
+        parts.append(f"amounts differ by {currency} {amount_diff_cents / 100:+.2f}")
     if len(parts) == 1:
         return head + "."
     return "; ".join(parts) + ", within tolerance."
@@ -246,7 +251,14 @@ def match(
         if pairs.height == 0:
             continue
         reasons = [
-            _reason(rule, r["days_apart"], r["amount_diff_cents"], r["parts"], r["reference"])
+            _reason(
+                rule,
+                r["days_apart"],
+                r["amount_diff_cents"],
+                r["parts"],
+                r["reference"],
+                r["currency"],
+            )
             for r in pairs.iter_rows(named=True)
         ]
         found.append(

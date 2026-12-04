@@ -1,6 +1,7 @@
 """Payment reconciliation: processor export vs general ledger."""
 
 import argparse
+import sys
 from pathlib import Path
 
 import duckdb
@@ -8,6 +9,7 @@ import polars as pl
 
 from payment_reconciliation import synthetic
 from payment_reconciliation.audit import audit_trail
+from payment_reconciliation.inputs import InputError, prepare, read_csv_bytes
 from payment_reconciliation.matching import Settings
 from payment_reconciliation.reconcile import reconcile
 from payment_reconciliation.scorecard import scorecard
@@ -46,9 +48,16 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _reconcile(args: argparse.Namespace) -> None:
-    processor = pl.read_csv(args.processor, try_parse_dates=True)
-    ledger = pl.read_csv(args.ledger, try_parse_dates=True)
-    result = reconcile(processor, ledger, Settings(args.days, args.cents))
+    try:
+        files = prepare(
+            read_csv_bytes(args.processor.read_bytes(), args.processor.name),
+            read_csv_bytes(args.ledger.read_bytes(), args.ledger.name),
+        )
+    except (InputError, OSError) as error:
+        sys.exit(f"Can't reconcile: {error}")
+    for warning in files.warnings:
+        print(f"Warning: {warning}")
+    result = reconcile(files.processor, files.ledger, Settings(args.days, args.cents))
     audit = audit_trail(result)
     card = scorecard(audit)
     head = card.headline.row(0, named=True)
