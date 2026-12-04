@@ -140,3 +140,33 @@ def test_cli_reconcile_prints_headline_and_writes_audit(tmp_path, capsys) -> Non
     printed = capsys.readouterr().out
     assert "21 open issues" in printed
     assert pl.read_csv(out).height == 754
+
+
+def test_a_clean_run_gives_typed_empty_tables() -> None:
+    # Nothing to clear is the best outcome; the empty tables must still have real column types,
+    # or the app can't turn cents into dollars or causes into labels and fails to draw.
+    p = pl.DataFrame(
+        {
+            "txn_id": ["t1"],
+            "type": ["charge"],
+            "created_on": [date(2026, 11, 10)],
+            "amount": [25.0],
+            "currency": ["USD"],
+            "reference": ["ORD-1"],
+        }
+    )
+    g = pl.DataFrame(
+        {
+            "entry_id": ["J1"],
+            "posted_on": [date(2026, 11, 10)],
+            "kind": ["sale"],
+            "amount": [25.0],
+            "currency": ["USD"],
+            "reference": ["ORD-1"],
+        }
+    )
+    card = scorecard(audit_trail(reconcile(p, g)))
+    assert card.by_cause.height == card.aging.height == 0
+    assert card.by_cause.schema == {"cause": pl.String, "issues": pl.Int64, "value_cents": pl.Int64}
+    assert card.aging.schema["value_cents"] == pl.Int64
+    assert card.headline.row(0) == (100.0, 0, 0, None)

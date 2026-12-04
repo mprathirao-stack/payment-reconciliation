@@ -94,6 +94,19 @@ from audit
 """
 
 
+# DuckDB column types as Polars types, so a query with no rows (nothing left to clear) still
+# returns typed columns instead of ones Polars can't do arithmetic or text replacement on.
+_POLARS_TYPES: dict[str, type[pl.DataType]] = {
+    "VARCHAR": pl.String,
+    "BIGINT": pl.Int64,
+    "INTEGER": pl.Int64,
+    "HUGEINT": pl.Int64,
+    "DOUBLE": pl.Float64,
+    "BOOLEAN": pl.Boolean,
+    "DATE": pl.Date,
+}
+
+
 def _as_arrow(audit: pl.DataFrame) -> pa.Table:
     """The audit trail as an Arrow table built from plain Python values.
 
@@ -127,8 +140,8 @@ def scorecard(audit: pl.DataFrame, as_of: date | None = None) -> Scorecard:
         # DuckDB 2 dropped the connection's .pl() shortcut.
         cursor = con.execute(sql, params)
         rows = cursor.fetchall()
-        columns = [d[0] for d in cursor.description]
-        return pl.DataFrame(rows, schema=columns, orient="row")
+        schema = {d[0]: _POLARS_TYPES.get(str(d[1]), pl.String) for d in cursor.description}
+        return pl.DataFrame(rows, schema=schema, orient="row")
 
     try:
         return Scorecard(
