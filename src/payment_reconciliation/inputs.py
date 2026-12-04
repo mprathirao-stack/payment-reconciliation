@@ -8,7 +8,8 @@ Cleaning is deliberately small and predictable:
 - dates: ``YYYY-MM-DD``, optionally followed by a time and zone (``2026-11-10T23:05:00-08:00``).
   The calendar date as written is kept: the time and zone are ignored, so a sale is never moved
   to another day by a time-zone conversion.
-- amounts: plain numbers, with an optional ``$`` and thousands commas (``-$1,234.50``)
+- amounts: plain numbers, with an optional ``$`` and thousands commas (``-$1,234.50``); a
+  decimal comma (``1.234,50``) is reported rather than guessed at
 
 Anything that still can't be read is reported with its row number, so it can be fixed in the
 file. Files that can be used but look odd get a warning instead.
@@ -94,8 +95,14 @@ def _date(frame: pl.DataFrame, column: str) -> pl.Expr:
 def _amount(frame: pl.DataFrame, column: str) -> pl.Expr:
     if frame.schema[column].is_numeric():
         return pl.col(column).cast(pl.Float64)
-    plain = _text(column).str.replace_all(r"[$,]", "")
-    return plain.cast(pl.Float64, strict=False)
+    plain = _text(column).str.replace("$", "", literal=True)
+    # Commas only as thousands separators: "1.234,50" (a decimal comma) is rejected, not misread.
+    well_formed = plain.str.contains(r"^[-+]?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?$") & (plain != "-")
+    return (
+        pl.when(well_formed)
+        .then(plain.str.replace_all(",", "", literal=True).cast(pl.Float64, strict=False))
+        .otherwise(None)
+    )
 
 
 def clean(frame: pl.DataFrame, side: str) -> pl.DataFrame:

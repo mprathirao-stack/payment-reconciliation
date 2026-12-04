@@ -51,6 +51,8 @@ def test_minimal_upload_is_valid_but_warns_about_fees() -> None:
         (b"", LEDGER_CSV, "p is empty"),
         (PROCESSOR_CSV.replace(b"2026-11-10", b"11/10/2026"), LEDGER_CSV, "unreadable created_on"),
         (PROCESSOR_CSV.replace(b"25.00", b"25 USD"), LEDGER_CSV, "unreadable amount on line 2"),
+        (PROCESSOR_CSV.replace(b"25.00", b'"1.234,50"'), LEDGER_CSV, "unreadable amount on line 2"),
+        (PROCESSOR_CSV.replace(b"25.00", b"-$"), LEDGER_CSV, "unreadable amount on line 2"),
         (PROCESSOR_CSV, LEDGER_CSV.replace(b"ORD-1", b""), "blank reference on line 2"),
     ],
 )
