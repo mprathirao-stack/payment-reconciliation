@@ -28,6 +28,31 @@ from payment_reconciliation.matching import Settings
 # Causes where both sides are flagged and point at each other. Each counts as one issue.
 PAIRED_CAUSES = frozenset({"timing", "fx", "amount_mismatch"})
 
+CAUSE_LABELS = {
+    "timing": "Timing",
+    "fx": "FX / currency",
+    "amount_mismatch": "Amount mismatch",
+    "duplicate": "Duplicate",
+    "missing_in_ledger": "Missing in ledger",
+    "missing_at_processor": "Missing at processor",
+    "unbooked_fee": "Unbooked fee",
+}
+
+WORK_LIST_COLUMNS = (
+    "issue",
+    "cause",
+    "amount",
+    "currency",
+    "reference",
+    "date",
+    "record_id",
+    "counterpart_id",
+    "explanation",
+    "owner",
+    "status",
+    "resolution",
+)
+
 BREAK_COLUMNS = (
     "side",
     "record_id",
@@ -35,6 +60,7 @@ BREAK_COLUMNS = (
     "reference",
     "date",
     "amount_cents",
+    "currency",
     "cause",
     "counterpart_id",
     "explanation",
@@ -88,6 +114,7 @@ def classify_breaks(
                 "reference": item["reference"],
                 "date": item["date"],
                 "amount_cents": item["amount_cents"],
+                "currency": item["currency"],
                 "cause": cause,
                 "counterpart_id": counterpart,
                 "explanation": explanation,
@@ -175,3 +202,35 @@ def classify_breaks(
 
     schema = {c: pl.String for c in BREAK_COLUMNS} | {"date": pl.Date, "amount_cents": pl.Int64}
     return pl.DataFrame(rows, schema=schema, orient="row") if rows else pl.DataFrame(schema=schema)
+
+
+def is_issue(breaks: pl.DataFrame) -> pl.Series:
+    """Which break rows count as an issue: a two-sided break is counted on its processor row."""
+    return breaks.select(
+        (pl.col("side") == "processor") | ~pl.col("cause").is_in(list(PAIRED_CAUSES))
+    ).to_series()
+
+
+def work_list(breaks: pl.DataFrame) -> pl.DataFrame:
+    """The breaks as a work list to hand out: one row per issue, largest first.
+
+    ``owner``, ``status`` and ``resolution`` are left blank for the team to fill in, so the file
+    can be used to assign and clear breaks until the app has a workflow of its own.
+    """
+    issues = breaks.filter(is_issue(breaks)).sort(
+        pl.col("amount_cents").abs(), "record_id", descending=[True, False]
+    )
+    return issues.select(
+        pl.int_range(1, pl.len() + 1).alias("issue"),
+        pl.col("cause").replace(CAUSE_LABELS),
+        (pl.col("amount_cents") / 100).alias("amount"),
+        "currency",
+        "reference",
+        "date",
+        "record_id",
+        "counterpart_id",
+        "explanation",
+        pl.lit("").alias("owner"),
+        pl.lit("open").alias("status"),
+        pl.lit("").alias("resolution"),
+    )

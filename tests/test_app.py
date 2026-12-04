@@ -16,3 +16,28 @@ def test_app_runs_on_the_sample_and_finds_every_planted_break() -> None:
     assert headline["open_issues"] == 21
     assert defs["audit"].height == 754
     assert defs["warnings"] == []
+
+
+def test_app_tables_render_when_there_is_nothing_to_clear() -> None:
+    from payment_reconciliation.audit import audit_trail
+    from payment_reconciliation.inputs import (
+        LEDGER_TEMPLATE,
+        PROCESSOR_TEMPLATE,
+        prepare,
+        read_csv_bytes,
+    )
+    from payment_reconciliation.reconcile import reconcile
+    from payment_reconciliation.scorecard import scorecard
+
+    spec = importlib.util.spec_from_file_location("reconciliation_app", APP)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    files = prepare(
+        read_csv_bytes(PROCESSOR_TEMPLATE.encode(), "p"),
+        read_csv_bytes(LEDGER_TEMPLATE.encode(), "g"),
+    )
+    card = scorecard(audit_trail(reconcile(files.processor, files.ledger)))
+    for table in (card.by_cause, card.aging, card.summary):
+        assert module.with_dollars(table).height == table.height

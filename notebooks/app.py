@@ -22,21 +22,18 @@ with app.setup:
     import polars as pl
 
     from payment_reconciliation.audit import audit_trail
-    from payment_reconciliation.inputs import InputError, read_csv_bytes, validate
+    from payment_reconciliation.breaks import CAUSE_LABELS, work_list
+    from payment_reconciliation.inputs import (
+        LEDGER_TEMPLATE,
+        PROCESSOR_TEMPLATE,
+        InputError,
+        prepare,
+        read_csv_bytes,
+    )
     from payment_reconciliation.matching import Settings
     from payment_reconciliation.reconcile import reconcile
     from payment_reconciliation.scorecard import scorecard
-    from payment_reconciliation.synthetic import generate
-
-    CAUSE_LABELS = {
-        "timing": "Timing",
-        "fx": "FX / currency",
-        "amount_mismatch": "Amount mismatch",
-        "duplicate": "Duplicate",
-        "missing_in_ledger": "Missing in ledger",
-        "missing_at_processor": "Missing at processor",
-        "unbooked_fee": "Unbooked fee",
-    }
+    from payment_reconciliation.synthetic import check_against_truth, generate
 
 
 @app.function
@@ -66,6 +63,10 @@ def _():
 
     The sample is **synthetic**: one month of made-up card payments with 21 planted mistakes
     (3 of each kind) so you can see whether the engine finds them.
+
+    **How to read it:** the four numbers are what a controller checks at month-end close. The
+    **Breaks** tab is the analyst's to-do list: every record that didn't match, with a likely
+    cause. Move the sliders to see the trade-off between matching more and missing mistakes.
     """)
 
 
@@ -87,10 +88,39 @@ def _():
 
 @app.cell
 def _(ledger_file, processor_file, seed, source, tolerance, window):
+    _upload_help = mo.md(
+        "<small>Two CSVs with a header row. Processor: `txn_id, type (charge/refund/payout), "
+        "created_on, amount, currency, reference`, plus `fee` and `payout_id` to match fees. "
+        "Ledger: `entry_id, posted_on, kind (sale/refund/fee/cash), amount, currency, "
+        "reference`. Dates as YYYY-MM-DD; money out (refunds, fees, payouts) negative on both "
+        "sides. Start from a template:</small>"
+    )
+    _templates = mo.hstack(
+        [
+            mo.download(
+                data=PROCESSOR_TEMPLATE.encode(),
+                filename="processor-template.csv",
+                mimetype="text/csv",
+                label="Processor template",
+            ),
+            mo.download(
+                data=LEDGER_TEMPLATE.encode(),
+                filename="ledger-template.csv",
+                mimetype="text/csv",
+                label="Ledger template",
+            ),
+        ],
+        justify="start",
+        wrap=True,
+    )
     _inputs = (
         [seed]
         if source.value.startswith("Sample")
-        else [mo.hstack([processor_file, ledger_file], justify="start", wrap=True)]
+        else [
+            mo.hstack([processor_file, ledger_file], justify="start", wrap=True),
+            _upload_help,
+            _templates,
+        ]
     )
     mo.vstack(
         [
@@ -115,18 +145,20 @@ def _(ledger_file, processor_file, seed, source):
             not (processor_file.value and ledger_file.value),
             mo.callout(
                 mo.md(
-                    "Upload both files to start. Download the sample files below to see "
-                    "the columns each one needs."
+                    "Upload both files to start. The templates above show the columns each "
+                    "one needs, and reconcile cleanly as they are."
                 ),
                 kind="info",
             ),
         )
         try:
-            processor = read_csv_bytes(processor_file.contents(), processor_file.name())
-            ledger = read_csv_bytes(ledger_file.contents(), ledger_file.name())
-            warnings = validate(processor, ledger)
+            _files = prepare(
+                read_csv_bytes(processor_file.contents(), processor_file.name()),
+                read_csv_bytes(ledger_file.contents(), ledger_file.name()),
+            )
         except InputError as error:
             mo.stop(True, mo.callout(mo.md(str(error)), kind="danger"))
+        processor, ledger, warnings = _files.processor, _files.ledger, _files.warnings
         truth = None
     return ledger, processor, truth, warnings
 
@@ -166,28 +198,29 @@ def _(card, warnings):
 @app.cell
 def _(rec, truth):
     mo.stop(truth is None)
-    _found = {(r["side"], r["record_id"]): r["cause"] for r in rec.breaks.iter_rows(named=True)}
-    _missed = [
-        t
-        for t in truth.iter_rows(named=True)
-        if _found.get((t["side"], t["record_id"])) != t["cause"]
+    _check = check_against_truth(rec.breaks, truth)
+    _parts = [
+        f"All **{_check.planted}** planted mistakes found, each with the right cause."
+        if _check.found == _check.planted
+        else f"**{_check.found} of {_check.planted}** planted mistakes found with the right cause."
     ]
-    if not _missed:
-        _msg = mo.callout(
-            mo.md(f"All **{truth.height}** planted mistakes found, each with the right cause."),
-            kind="success",
+    if _check.auto_matched:
+        _labels = ", ".join(CAUSE_LABELS[c] for c in _check.auto_matched)
+        _parts.append(
+            f"Missed ({_labels}): the wider limits matched them as if nothing were wrong, "
+            "which is the risk of loose tolerances."
         )
-    else:
-        _causes = sorted({CAUSE_LABELS[t["cause"]] for t in _missed})
-        _msg = mo.callout(
-            mo.md(
-                f"**{truth.height - len(_missed)} of {truth.height}** planted mistakes found. "
-                f"Missed: {', '.join(_causes)}. Wider limits auto-matched them, which is the "
-                "risk of loose tolerances."
-            ),
-            kind="warn",
+    if _check.mislabelled:
+        _labels = ", ".join(CAUSE_LABELS[c] for c in _check.mislabelled)
+        _parts.append(f"Flagged with another cause: {_labels}.")
+    if _check.extra_issues:
+        _parts.append(
+            f"Plus **{_check.extra_issues}** issues that weren't planted: the limits are "
+            "tighter than this data's normal booking delays, so routine entries show as "
+            "breaks."
         )
-    _msg
+    _ok = _check.found == _check.planted and not _check.extra_issues
+    mo.callout(mo.md(" ".join(_parts)), kind="success" if _ok else "warn")
 
 
 @app.cell
@@ -226,7 +259,22 @@ def _(audit, card, ledger, processor, rec):
     """)
     mo.ui.tabs(
         {
-            "Breaks": mo.ui.table(_breaks, page_size=15, selection=None),
+            "Breaks": mo.vstack(
+                [
+                    mo.hstack(
+                        [
+                            mo.download(
+                                data=work_list(rec.breaks).write_csv().encode(),
+                                filename="reconciliation-breaks.csv",
+                                mimetype="text/csv",
+                                label="Download work list (CSV, one row per issue)",
+                            )
+                        ],
+                        justify="start",
+                    ),
+                    mo.ui.table(_breaks, page_size=15, selection=None),
+                ]
+            ),
             "By cause": mo.ui.table(with_dollars(card.by_cause), selection=None),
             "Aging": mo.ui.table(with_dollars(card.aging), selection=None),
             "By side": mo.vstack(

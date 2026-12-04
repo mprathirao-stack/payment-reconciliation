@@ -3,11 +3,14 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from payment_reconciliation.matching import Settings
+from payment_reconciliation.reconcile import reconcile
 from payment_reconciliation.synthetic import (
     BREAK_CAUSES,
     LEDGER_COLUMNS,
     PROCESSOR_COLUMNS,
     SyntheticData,
+    check_against_truth,
     generate,
     write,
 )
@@ -108,3 +111,27 @@ def test_write_round_trips(tmp_path: Path, data: SyntheticData) -> None:
     back = pl.read_csv(tmp_path / "processor.csv", try_parse_dates=True)
     assert back.height == data.processor.height
     assert ((back["amount"] - data.processor["amount"]).abs() < 0.005).all()
+
+
+@pytest.mark.parametrize(
+    ("window", "tolerance", "found", "auto_matched", "extra"),
+    [
+        (3, 1, 21, [], 0),  # defaults: every planted break, nothing else
+        (0, 1, 21, [], 107),  # too strict: everything booked a day late becomes an issue
+        (10, 1, 18, ["timing"], 0),  # too loose: the late bookings get matched
+        (3, 500, 20, ["amount_mismatch"], 0),  # a mismatch under $5 is now "close enough"
+    ],
+)
+def test_truth_check_shows_the_cost_of_each_setting(
+    window: int, tolerance: int, found: int, auto_matched: list[str], extra: int
+) -> None:
+    data = generate(seed=7)
+    rec = reconcile(data.processor, data.ledger, Settings(window, tolerance))
+    check = check_against_truth(rec.breaks, data.truth)
+    assert (check.planted, check.found, check.auto_matched, check.mislabelled) == (
+        21,
+        found,
+        auto_matched,
+        [],
+    )
+    assert check.extra_issues == extra

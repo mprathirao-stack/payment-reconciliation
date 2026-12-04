@@ -159,6 +159,7 @@ def test_clean_data_has_no_breaks() -> None:
         "reference",
         "date",
         "amount_cents",
+        "currency",
         "cause",
         "counterpart_id",
         "explanation",
@@ -215,3 +216,25 @@ def test_amount_mismatch_names_the_currency() -> None:
     assert (
         result.breaks["explanation"][0] == "Ledger has EUR 27.00, the processor EUR 25.00: +2.00."
     )
+
+
+def test_work_list_has_one_row_per_open_issue_largest_first() -> None:
+    from payment_reconciliation.audit import audit_trail
+    from payment_reconciliation.breaks import work_list
+    from payment_reconciliation.scorecard import scorecard
+
+    data = generate(seed=7)
+    rec = reconcile(data.processor, data.ledger)
+    issues = work_list(rec.breaks)
+    headline = scorecard(audit_trail(rec)).headline.row(0, named=True)
+
+    assert issues.height == headline["open_issues"] == 21
+    assert round(issues["amount"].abs().sum() * 100) == headline["open_issue_cents"]
+    assert issues["issue"].to_list() == list(range(1, 22))
+    assert issues["amount"].abs().to_list() == sorted(issues["amount"].abs(), reverse=True)
+    assert set(issues["status"]) == {"open"}
+    # A two-sided break is one row, from the processor side, pointing at the ledger entry.
+    timing = issues.filter(pl.col("cause") == "Timing")
+    assert timing.height == 3
+    assert all(r.startswith("txn_") for r in timing["record_id"])
+    assert all(c.startswith("JE-") for c in timing["counterpart_id"])

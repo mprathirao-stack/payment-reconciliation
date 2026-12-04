@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from payment_reconciliation.breaks import PAIRED_CAUSES
+from payment_reconciliation.breaks import is_issue
 from payment_reconciliation.reconcile import Reconciliation
 
 AUDIT_COLUMNS = (
@@ -74,9 +74,7 @@ def audit_trail(rec: Reconciliation, run_at: datetime | None = None) -> pl.DataF
         "cause",
         "counterpart_id",
         pl.col("explanation").alias("reason"),
-        ((pl.col("side") == "processor") | ~pl.col("cause").is_in(list(PAIRED_CAUSES))).alias(
-            "primary_break"
-        ),
+        is_issue(rec.breaks).alias("primary_break"),
     )
     rows = pl.concat(
         [
