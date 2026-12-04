@@ -11,6 +11,15 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] CI on current library versions and on the browser's versions
 - [ ] Live demo on Cloudflare Pages
 
+## v1.1: ready for visitors (December 2026)
+- [x] Upload checks: every unreadable date or amount and every blank required value, by line
+- [x] CSV templates to download from the upload panel (they reconcile cleanly as they are)
+- [x] Downloadable work list: one row per issue, with owner, status and resolution columns
+- [x] Planted-break check reports false alarms as well as misses
+- [x] Money labelled in the data's currency; four tabs that fit a phone screen
+- [x] Fixes: the app now draws a run with nothing to clear; a copy of an unmatched entry is a
+      duplicate, not "missing"; timestamps and leading-zero ids in uploads
+
 ## v2: three-way match
 - Bank statement as a third source: processor payout → ledger cash → bank deposit
 - Matching across currencies with daily FX rates; explain FX breaks down to the rate used

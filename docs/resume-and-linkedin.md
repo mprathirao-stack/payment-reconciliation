@@ -8,7 +8,7 @@ about a real company's books.
 **Short (one line):**
 > Built an open-source payment reconciliation engine (Python, Polars, DuckDB SQL) that matches
 > processor exports to the general ledger, explains every break and keeps a per-record audit
-> trail; it finds all 84 planted breaks across four test months, with 61 automated tests in CI.
+> trail; it finds all 84 planted breaks across four test months, with 85 automated tests in CI.
 
 **Longer (projects section):**
 > **Payment Reconciliation** (open source, Python · Polars · DuckDB · marimo)

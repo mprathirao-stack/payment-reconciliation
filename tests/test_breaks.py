@@ -3,6 +3,7 @@ from datetime import date, timedelta
 import polars as pl
 import pytest
 
+from payment_reconciliation.matching import Settings
 from payment_reconciliation.reconcile import reconcile
 from payment_reconciliation.synthetic import BREAK_CAUSES, generate
 
@@ -158,7 +159,82 @@ def test_clean_data_has_no_breaks() -> None:
         "reference",
         "date",
         "amount_cents",
+        "currency",
         "cause",
         "counterpart_id",
         "explanation",
     ]
+
+
+def test_copy_of_a_late_booking_is_a_duplicate_not_missing() -> None:
+    # Both ledger entries are outside the window, so neither matches. The first pairs with the
+    # charge as a timing break; the second is a copy of it, not a sale the processor never saw.
+    result = reconcile(
+        processor({"txn_id": "t1", "amount": 25.0}),
+        ledger(
+            {"entry_id": "J1", "amount": 25.0, "day": 8},
+            {"entry_id": "J2", "amount": 25.0, "day": 8},
+        ),
+    )
+    b = result.breaks.sort("side", "record_id")
+    assert list(b.select("record_id", "cause", "counterpart_id").iter_rows()) == [
+        ("J1", "timing", "t1"),
+        ("J2", "duplicate", "J1"),
+        ("t1", "timing", "J1"),
+    ]
+    assert b["explanation"][1] == (
+        "Same reference and amount as J1, which is also unmatched; clear that one first."
+    )
+
+
+def test_every_planted_break_is_found_with_a_zero_day_window() -> None:
+    data = generate(seed=7)
+    breaks = reconcile(data.processor, data.ledger, Settings(date_window_days=0)).breaks
+    found = {(r["side"], r["record_id"]): r["cause"] for r in breaks.iter_rows(named=True)}
+    for t in data.truth.iter_rows(named=True):
+        assert found.get((t["side"], t["record_id"])) == t["cause"], t
+
+
+def test_extra_entry_for_a_matched_reference_says_where_the_partner_went() -> None:
+    result = reconcile(
+        processor({"txn_id": "t1", "amount": 25.0}),
+        ledger({"entry_id": "J1", "amount": 25.0}, {"entry_id": "J2", "amount": 40.0}),
+    )
+    b = result.breaks.row(0, named=True)
+    assert (b["record_id"], b["cause"]) == ("J2", "missing_at_processor")
+    assert b["explanation"] == (
+        "The processor's sale for ORD-1 is already matched to J1, so nothing is left to match "
+        "this entry."
+    )
+
+
+def test_amount_mismatch_names_the_currency() -> None:
+    result = reconcile(
+        processor({"txn_id": "t1", "amount": 25.0, "currency": "EUR"}),
+        ledger({"entry_id": "J1", "amount": 27.0, "currency": "EUR"}),
+    )
+    assert (
+        result.breaks["explanation"][0] == "Ledger has EUR 27.00, the processor EUR 25.00: +2.00."
+    )
+
+
+def test_work_list_has_one_row_per_open_issue_largest_first() -> None:
+    from payment_reconciliation.audit import audit_trail
+    from payment_reconciliation.breaks import work_list
+    from payment_reconciliation.scorecard import scorecard
+
+    data = generate(seed=7)
+    rec = reconcile(data.processor, data.ledger)
+    issues = work_list(rec.breaks)
+    headline = scorecard(audit_trail(rec)).headline.row(0, named=True)
+
+    assert issues.height == headline["open_issues"] == 21
+    assert round(issues["amount"].abs().sum() * 100) == headline["open_issue_cents"]
+    assert issues["issue"].to_list() == list(range(1, 22))
+    assert issues["amount"].abs().to_list() == sorted(issues["amount"].abs(), reverse=True)
+    assert set(issues["status"]) == {"open"}
+    # A two-sided break is one row, from the processor side, pointing at the ledger entry.
+    timing = issues.filter(pl.col("cause") == "Timing")
+    assert timing.height == 3
+    assert all(r.startswith("txn_") for r in timing["record_id"])
+    assert all(c.startswith("JE-") for c in timing["counterpart_id"])

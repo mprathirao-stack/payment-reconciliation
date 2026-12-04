@@ -22,34 +22,25 @@ with app.setup:
     import polars as pl
 
     from payment_reconciliation.audit import audit_trail
-    from payment_reconciliation.inputs import InputError, read_csv_bytes, validate
+    from payment_reconciliation.breaks import CAUSE_LABELS, work_list
+    from payment_reconciliation.inputs import (
+        LEDGER_TEMPLATE,
+        PROCESSOR_TEMPLATE,
+        InputError,
+        prepare,
+        read_csv_bytes,
+    )
     from payment_reconciliation.matching import Settings
+    from payment_reconciliation.money import MIXED, format_money, in_units, run_currency
     from payment_reconciliation.reconcile import reconcile
     from payment_reconciliation.scorecard import scorecard
-    from payment_reconciliation.synthetic import generate
-
-    CAUSE_LABELS = {
-        "timing": "Timing",
-        "fx": "FX / currency",
-        "amount_mismatch": "Amount mismatch",
-        "duplicate": "Duplicate",
-        "missing_in_ledger": "Missing in ledger",
-        "missing_at_processor": "Missing at processor",
-        "unbooked_fee": "Unbooked fee",
-    }
+    from payment_reconciliation.synthetic import check_against_truth, generate
 
 
 @app.function
-def with_dollars(frame: pl.DataFrame) -> pl.DataFrame:
-    """Show every *_cents column as dollars, named "<name> ($)", and causes as plain labels."""
-    out = frame.select(
-        [
-            (pl.col(c) / 100).round(2).alias(c.removesuffix("_cents") + " ($)")
-            if c.endswith("_cents")
-            else pl.col(c)
-            for c in frame.columns
-        ]
-    )
+def with_money(frame: pl.DataFrame, currency: str | None) -> pl.DataFrame:
+    """Show every *_cents column in the run's currency, "<name> ($)", and causes as labels."""
+    out = in_units(frame, currency)
     if "cause" in out.columns:
         out = out.with_columns(pl.col("cause").replace(CAUSE_LABELS))
     return out
@@ -66,6 +57,10 @@ def _():
 
     The sample is **synthetic**: one month of made-up card payments with 21 planted mistakes
     (3 of each kind) so you can see whether the engine finds them.
+
+    **How to read it:** the four numbers are what a controller checks at month-end close. The
+    **Breaks** tab is the analyst's to-do list: every record that didn't match, with a likely
+    cause. Move the sliders to see the trade-off between matching more and missing mistakes.
     """)
 
 
@@ -87,10 +82,39 @@ def _():
 
 @app.cell
 def _(ledger_file, processor_file, seed, source, tolerance, window):
+    _upload_help = mo.md(
+        "<small>Two CSVs with a header row. Processor: `txn_id, type (charge/refund/payout), "
+        "created_on, amount, currency, reference`, plus `fee` and `payout_id` to match fees. "
+        "Ledger: `entry_id, posted_on, kind (sale/refund/fee/cash), amount, currency, "
+        "reference`. Dates as YYYY-MM-DD; money out (refunds, fees, payouts) negative on both "
+        "sides. Start from a template:</small>"
+    )
+    _templates = mo.hstack(
+        [
+            mo.download(
+                data=PROCESSOR_TEMPLATE.encode(),
+                filename="processor-template.csv",
+                mimetype="text/csv",
+                label="Processor template",
+            ),
+            mo.download(
+                data=LEDGER_TEMPLATE.encode(),
+                filename="ledger-template.csv",
+                mimetype="text/csv",
+                label="Ledger template",
+            ),
+        ],
+        justify="start",
+        wrap=True,
+    )
     _inputs = (
         [seed]
         if source.value.startswith("Sample")
-        else [mo.hstack([processor_file, ledger_file], justify="start", wrap=True)]
+        else [
+            mo.hstack([processor_file, ledger_file], justify="start", wrap=True),
+            _upload_help,
+            _templates,
+        ]
     )
     mo.vstack(
         [
@@ -115,18 +139,20 @@ def _(ledger_file, processor_file, seed, source):
             not (processor_file.value and ledger_file.value),
             mo.callout(
                 mo.md(
-                    "Upload both files to start. Download the sample files below to see "
-                    "the columns each one needs."
+                    "Upload both files to start. The templates above show the columns each "
+                    "one needs, and reconcile cleanly as they are."
                 ),
                 kind="info",
             ),
         )
         try:
-            processor = read_csv_bytes(processor_file.contents(), processor_file.name())
-            ledger = read_csv_bytes(ledger_file.contents(), ledger_file.name())
-            warnings = validate(processor, ledger)
+            _files = prepare(
+                read_csv_bytes(processor_file.contents(), processor_file.name()),
+                read_csv_bytes(ledger_file.contents(), ledger_file.name()),
+            )
         except InputError as error:
             mo.stop(True, mo.callout(mo.md(str(error)), kind="danger"))
+        processor, ledger, warnings = _files.processor, _files.ledger, _files.warnings
         truth = None
     return ledger, processor, truth, warnings
 
@@ -136,13 +162,15 @@ def _(ledger, processor, tolerance, window):
     rec = reconcile(processor, ledger, Settings(int(window.value), int(tolerance.value)))
     audit = audit_trail(rec)
     card = scorecard(audit)
-    return audit, card, rec
+    currency = run_currency(processor["currency"])
+    return audit, card, currency, rec
 
 
 @app.cell
-def _(card, warnings):
+def _(card, currency, warnings):
     _h = card.headline.row(0, named=True)
     _oldest = _h["oldest_issue_days"]
+    _age = "none" if _oldest is None else f"{_oldest} day{'' if _oldest == 1 else 's'}"
     mo.vstack(
         [
             *[mo.callout(mo.md(w), kind="warn") for w in warnings],
@@ -150,9 +178,13 @@ def _(card, warnings):
                 [
                     mo.stat(f"{_h['match_rate_pct']}%", label="Records matched"),
                     mo.stat(str(_h["open_issues"]), label="Open issues"),
-                    mo.stat(f"${_h['open_issue_cents'] / 100:,.2f}", label="Value of open issues"),
                     mo.stat(
-                        "none" if _oldest is None else f"{_oldest} days",
+                        format_money(_h["open_issue_cents"], currency),
+                        label="Value of open issues"
+                        + ("" if currency else f" ({MIXED}, face value)"),
+                    ),
+                    mo.stat(
+                        _age,
                         label=f"Oldest issue (as of {card.as_of})",
                     ),
                 ],
@@ -166,36 +198,39 @@ def _(card, warnings):
 @app.cell
 def _(rec, truth):
     mo.stop(truth is None)
-    _found = {(r["side"], r["record_id"]): r["cause"] for r in rec.breaks.iter_rows(named=True)}
-    _missed = [
-        t
-        for t in truth.iter_rows(named=True)
-        if _found.get((t["side"], t["record_id"])) != t["cause"]
+    _check = check_against_truth(rec.breaks, truth)
+    _parts = [
+        f"All **{_check.planted}** planted mistakes found, each with the right cause."
+        if _check.found == _check.planted
+        else f"**{_check.found} of {_check.planted}** planted mistakes found with the right cause."
     ]
-    if not _missed:
-        _msg = mo.callout(
-            mo.md(f"All **{truth.height}** planted mistakes found, each with the right cause."),
-            kind="success",
+    if _check.auto_matched:
+        _labels = ", ".join(CAUSE_LABELS[c] for c in _check.auto_matched)
+        _parts.append(
+            f"Missed ({_labels}): the wider limits matched them as if nothing were wrong, "
+            "which is the risk of loose tolerances."
         )
-    else:
-        _causes = sorted({CAUSE_LABELS[t["cause"]] for t in _missed})
-        _msg = mo.callout(
-            mo.md(
-                f"**{truth.height - len(_missed)} of {truth.height}** planted mistakes found. "
-                f"Missed: {', '.join(_causes)}. Wider limits auto-matched them, which is the "
-                "risk of loose tolerances."
-            ),
-            kind="warn",
+    if _check.mislabelled:
+        _labels = ", ".join(CAUSE_LABELS[c] for c in _check.mislabelled)
+        _parts.append(f"Flagged with another cause: {_labels}.")
+    if _check.extra_issues:
+        _parts.append(
+            f"Plus **{_check.extra_issues}** issues that weren't planted: the limits are "
+            "tighter than this data's normal booking delays, so routine entries show as "
+            "breaks."
         )
-    _msg
+    _ok = _check.found == _check.planted and not _check.extra_issues
+    mo.callout(mo.md(" ".join(_parts)), kind="success" if _ok else "warn")
 
 
 @app.cell
-def _(audit, card, ledger, processor, rec):
-    _breaks = with_dollars(
+def _(audit, card, currency, ledger, processor, rec):
+    # Each break keeps its own currency: an FX break's ledger side is in the booked currency.
+    _breaks = with_money(
         rec.breaks.select(
             "cause",
-            "amount_cents",
+            (pl.col("amount_cents") / 100).round(2).alias("amount"),
+            "currency",
             "explanation",
             "side",
             "record_id",
@@ -203,7 +238,8 @@ def _(audit, card, ledger, processor, rec):
             "date",
             "counterpart_id",
             "kind",
-        )
+        ),
+        currency,
     )
     _matches = rec.matches.group_by("rule").len("records").sort("rule")
     _how = mo.md(r"""
@@ -224,15 +260,33 @@ def _(audit, card, ledger, processor, rec):
     **4. Keep the evidence.** The audit trail has one row per record with the rule or cause, the
     counterpart, the reason and the settings used. The scorecard is SQL over that trail.
     """)
-    mo.ui.tabs(
+    _tabs = mo.ui.tabs(
         {
-            "Breaks": mo.ui.table(_breaks, page_size=15, selection=None),
-            "By cause": mo.ui.table(with_dollars(card.by_cause), selection=None),
-            "Aging": mo.ui.table(with_dollars(card.aging), selection=None),
-            "By side": mo.vstack(
+            "Breaks": mo.vstack(
                 [
-                    mo.ui.table(with_dollars(card.summary), selection=None),
-                    mo.md("Matches by rule"),
+                    mo.hstack(
+                        [
+                            mo.download(
+                                data=work_list(rec.breaks).write_csv().encode(),
+                                filename="reconciliation-breaks.csv",
+                                mimetype="text/csv",
+                                label="Download work list (CSV, one row per issue)",
+                            )
+                        ],
+                        justify="start",
+                    ),
+                    mo.ui.table(_breaks, page_size=15, selection=None),
+                ]
+            ),
+            "Scorecard": mo.vstack(
+                [
+                    mo.md("**Open issues by cause**"),
+                    mo.ui.table(with_money(card.by_cause, currency), selection=None),
+                    mo.md("**Open issues by age**"),
+                    mo.ui.table(with_money(card.aging, currency), selection=None),
+                    mo.md("**Each side, matched and left over**"),
+                    mo.ui.table(with_money(card.summary, currency), selection=None),
+                    mo.md("**Matches by rule**"),
                     mo.ui.table(_matches, selection=None),
                 ]
             ),
@@ -244,7 +298,7 @@ def _(audit, card, ledger, processor, rec):
                         mimetype="text/csv",
                         label="Download audit trail (CSV)",
                     ),
-                    mo.ui.table(with_dollars(audit), page_size=15, selection=None),
+                    mo.ui.table(with_money(audit, currency), page_size=15, selection=None),
                 ]
             ),
             "Data": mo.vstack(
@@ -271,9 +325,10 @@ def _(audit, card, ledger, processor, rec):
                     mo.ui.table(ledger, page_size=10, selection=None, label="Ledger"),
                 ]
             ),
-            "How it works": _how,
         }
     )
+    # Four short tabs fit a phone; the explanation sits below them rather than in a fifth tab.
+    mo.vstack([_tabs, mo.accordion({"How it works": _how})])
 
 
 if __name__ == "__main__":

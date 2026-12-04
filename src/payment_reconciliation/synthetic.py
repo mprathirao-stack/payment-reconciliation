@@ -287,3 +287,44 @@ def write(data: SyntheticData, out_dir: Path) -> list[Path]:
         frame.write_csv(path, float_precision=2)
         paths.append(path)
     return paths
+
+
+@dataclass(frozen=True)
+class TruthCheck:
+    """How a run's breaks compare with the planted ones."""
+
+    planted: int
+    found: int  # planted breaks flagged with the planted cause
+    auto_matched: list[str]  # causes of planted breaks the matcher paired up instead
+    mislabelled: list[str]  # causes of planted breaks flagged with another cause
+    extra_issues: int  # issues that don't involve any planted record (false alarms)
+
+
+def check_against_truth(breaks: pl.DataFrame, truth: pl.DataFrame) -> TruthCheck:
+    """Score a run against the answer key."""
+    from payment_reconciliation.breaks import is_issue  # breaks imports nothing from here
+
+    found = {(r["side"], r["record_id"]): r["cause"] for r in breaks.iter_rows(named=True)}
+    auto_matched, mislabelled = [], []
+    for t in truth.iter_rows(named=True):
+        cause = found.get((t["side"], t["record_id"]))
+        if cause is None:
+            auto_matched.append(t["cause"])
+        elif cause != t["cause"]:
+            mislabelled.append(t["cause"])
+    # An issue is planted if it, or the other side of it, is in the answer key with that cause.
+    # (Ids alone are not enough: a payout's cash and its fee total share an id.)
+    planted = {(t["side"], t["record_id"], t["cause"]) for t in truth.iter_rows(named=True)}
+    other = {"processor": "ledger", "ledger": "processor"}
+    extra = sum(
+        (i["side"], i["record_id"], i["cause"]) not in planted
+        and (other[i["side"]], i["counterpart_id"], i["cause"]) not in planted
+        for i in breaks.filter(is_issue(breaks)).iter_rows(named=True)
+    )
+    return TruthCheck(
+        planted=truth.height,
+        found=truth.height - len(auto_matched) - len(mislabelled),
+        auto_matched=sorted(set(auto_matched)),
+        mislabelled=sorted(set(mislabelled)),
+        extra_issues=extra,
+    )

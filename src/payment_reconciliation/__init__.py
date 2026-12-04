@@ -1,6 +1,7 @@
 """Payment reconciliation: processor export vs general ledger."""
 
 import argparse
+import sys
 from pathlib import Path
 
 import duckdb
@@ -8,7 +9,9 @@ import polars as pl
 
 from payment_reconciliation import synthetic
 from payment_reconciliation.audit import audit_trail
+from payment_reconciliation.inputs import InputError, prepare, read_csv_bytes
 from payment_reconciliation.matching import Settings
+from payment_reconciliation.money import format_money, run_currency
 from payment_reconciliation.reconcile import reconcile
 from payment_reconciliation.scorecard import scorecard
 
@@ -46,16 +49,24 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _reconcile(args: argparse.Namespace) -> None:
-    processor = pl.read_csv(args.processor, try_parse_dates=True)
-    ledger = pl.read_csv(args.ledger, try_parse_dates=True)
-    result = reconcile(processor, ledger, Settings(args.days, args.cents))
+    try:
+        files = prepare(
+            read_csv_bytes(args.processor.read_bytes(), args.processor.name),
+            read_csv_bytes(args.ledger.read_bytes(), args.ledger.name),
+        )
+    except (InputError, OSError) as error:
+        sys.exit(f"Can't reconcile: {error}")
+    for warning in files.warnings:
+        print(f"Warning: {warning}")
+    result = reconcile(files.processor, files.ledger, Settings(args.days, args.cents))
     audit = audit_trail(result)
     card = scorecard(audit)
     head = card.headline.row(0, named=True)
+    money = format_money(head["open_issue_cents"], run_currency(files.processor["currency"]))
     print(f"As of {card.as_of}: {head['match_rate_pct']}% of records matched")
     print(
-        f"{head['open_issues']} open issues worth ${head['open_issue_cents'] / 100:,.2f}; "
-        f"oldest {head['oldest_issue_days']} days\n"
+        f"{head['open_issues']} open issue{'' if head['open_issues'] == 1 else 's'} worth "
+        f"{money}; oldest {head['oldest_issue_days']} days\n"
     )
     with pl.Config(tbl_hide_dataframe_shape=True, tbl_hide_column_data_types=True):
         print(card.summary, card.by_cause, card.aging, sep="\n\n")

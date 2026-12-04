@@ -31,3 +31,31 @@ looks like a notebook app rather than a product; acceptable for v1. The engine s
 **D5. Amount tolerance and date window are settings, not constants.** Different businesses accept
 different tolerances; exposing them shows the trade-off between auto-match rate and false matches.
 Defaults: ±3 days, ±$0.01 after fees.
+
+**D6. Uploads are read as text and parsed by one stated rule.** Letting the CSV reader guess types
+lost leading zeros from ids, crashed on timestamps with a time zone, and failed deep inside the
+matcher on a "$1,234.50" amount. Now every column is read as text, trimmed, and dates and amounts
+are parsed by a rule the error messages can name: `YYYY-MM-DD` (anything after the date is
+ignored, so a late-evening sale is never moved to the next day by a time-zone conversion), and
+numbers with an optional `$` and thousands commas. Every value that can't be read is listed with
+its line number, all at once. Trade-off: a file using another date format or a decimal comma has
+to be fixed before upload; guessing between 04/11 and 11/04 is how reconciliations go wrong
+quietly.
+
+**D7. A downloadable work list before an in-app workflow.** Clearing breaks needs owners, status
+and a reason (roadmap v3). Until then, the Breaks tab exports one row per issue, largest first,
+with blank owner, status and resolution columns. It costs nothing to build, works in whatever
+tool the team already uses, and shows which fields the in-app workflow will need. Trade-off: no
+history or sign-off until v3.
+
+**D8. The planted-break check also counts false alarms.** The demo used to say "all 21 found"
+whenever every planted break was flagged, even with a zero-day window that turned 107 routine
+entries into issues. The check (`check_against_truth`) now reports both directions: planted
+breaks the settings let through, and issues that weren't planted. Both kinds of error are the
+point of the tolerance sliders.
+
+**D9. Money is labelled in the processor's currency.** The run's currency is the one the
+processor settles in: the ledger booking a sale in EUR is an FX break to explain, not a second
+currency for the run. USD shows as "$", others by code ("EUR 1,234.50"). A processor in several
+currencies is shown at face value and labelled "mixed currencies" rather than with a symbol that
+would be wrong for part of the total. The breaks table shows each break's own currency.
