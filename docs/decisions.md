@@ -53,3 +53,9 @@ whenever every planted break was flagged, even with a zero-day window that turne
 entries into issues. The check (`check_against_truth`) now reports both directions: planted
 breaks the settings let through, and issues that weren't planted. Both kinds of error are the
 point of the tolerance sliders.
+
+**D9. Money is labelled in the processor's currency.** The run's currency is the one the
+processor settles in: the ledger booking a sale in EUR is an FX break to explain, not a second
+currency for the run. USD shows as "$", others by code ("EUR 1,234.50"). A processor in several
+currencies is shown at face value and labelled "mixed currencies" rather than with a symbol that
+would be wrong for part of the total. The breaks table shows each break's own currency.
