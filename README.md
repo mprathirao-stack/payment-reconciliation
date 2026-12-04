@@ -12,7 +12,8 @@ and accounting teams who reconcile card activity at month-end close.
 
 **Try it:** run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
 static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
-never leave the page.
+never leave the page. To try your own data, download the two CSV templates from the app's upload
+panel; every upload is checked first, and problems are listed with their line numbers.
 
 ## Why I built this
 
@@ -48,7 +49,7 @@ The full log, including the browser-specific bugs found and worked around, is in
   each with an explanation such as *"Ledger booked EUR 105.99; the processor settled USD 114.47."*
 - **Audit trail:** one row for each of the 754 records, with the rule or cause, the counterpart,
   the reason and the settings used. The scorecard ties out to the cent on both sides.
-- **Quality:** 61 automated tests; lint, format and type checks; CI runs them on the current
+- **Quality:** 85 automated tests; lint, format and type checks; CI runs them on the current
   library versions and on the versions the browser demo uses.
 
 All numbers come from made-up data. They show the engine works, not how a real company's books look.
@@ -99,6 +100,8 @@ flowchart LR
    break (say, booked late) flags both records and links them, but counts as one issue.
 4. **Keep the evidence and report.** The audit trail records every decision. The scorecard is
    four SQL queries over it: headline, per-side tie-out, issues by cause, and issue ageing.
+   The breaks also download as a **work list**: one row per issue, largest first, with blank
+   owner, status and resolution columns, so a team can share out and clear the breaks today.
 
 ### Code map
 
@@ -109,7 +112,7 @@ flowchart LR
 | [`breaks.py`](src/payment_reconciliation/breaks.py) | Gives each leftover a cause and an explanation |
 | [`audit.py`](src/payment_reconciliation/audit.py) | The audit trail |
 | [`scorecard.py`](src/payment_reconciliation/scorecard.py) | The controls scorecard, in SQL |
-| [`inputs.py`](src/payment_reconciliation/inputs.py) | Checks uploaded CSVs and says what's wrong |
+| [`inputs.py`](src/payment_reconciliation/inputs.py) | Reads uploaded CSVs as text, cleans them, and lists every value it can't read, by line; the CSV templates |
 | [`notebooks/app.py`](notebooks/app.py) | The marimo app |
 
 ### Data model
@@ -119,14 +122,18 @@ flowchart LR
 | `txn_id`, `type` (charge, refund, payout), `created_on`, `amount`, `fee`, `net`, `currency`, `reference` (order or payout id), `payout_id` | `entry_id`, `posted_on`, `kind` (sale, refund, fee, cash), `amount`, `currency`, `reference`, `memo` |
 
 Amounts are signed the same way on both sides: money into the processor balance is positive,
-money out (refunds, fees, payouts) negative. `fee` and `payout_id` are optional; without them
-ledger fee entries can't be matched and show as breaks.
+money out (refunds, fees, payouts) negative; the app warns when most money-out rows are positive
+(a debit/credit export). `fee` and `payout_id` are optional; without them ledger fee entries
+can't be matched and show as breaks. Dates are `YYYY-MM-DD`; a time and time zone after the date
+are ignored, so each record keeps the calendar date written in the file. Amounts may carry a `$`
+and thousands commas.
 
 ## What's next
 
 - Three-way match: add the bank statement as a third source.
 - Multi-currency with daily FX rates, so FX breaks can be explained down to the rate used.
-- A break workflow: assign, comment, clear with a reason, and sign off.
+- A break workflow in the app: assign, comment, clear with a reason, and sign off (for now the
+  downloadable work list carries owner, status and resolution columns).
 - Suggested matches from a model, shown next to the rules but never applied automatically.
 
 ## What I'd do differently
