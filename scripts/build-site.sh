@@ -17,6 +17,8 @@ sed -i \
   -e 's|<meta name="description" content="a marimo app" />|<meta name="description" content="Match a payment processor export against the general ledger, explain every break, and keep an audit trail. Runs in your browser on a synthetic month." />|' \
   -e 's|<meta name="theme-color" content="#000000" />|<meta name="theme-color" content="#1f5132" />|' \
   -e '/<meta name="description"/r scripts/site-assets/head.html' \
+  -e '/^  <body>$/r scripts/site-assets/loading.html' \
   site/index.html
 grep -q 'og:image' site/index.html || { echo "Link-preview tags were not added: marimo's page head changed" >&2; exit 1; }
+grep -q 'id="recon-loading"' site/index.html || { echo "The loading screen was not added: marimo's <body> line changed" >&2; exit 1; }
 echo "Built site/. Preview: uv run python -m http.server 8765 --directory site"
