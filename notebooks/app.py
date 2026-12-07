@@ -15,7 +15,7 @@
 import marimo
 
 __generated_with = "0.26.0"
-app = marimo.App(width="medium", app_title="Payment Reconciliation")
+app = marimo.App(width="medium", app_title="Payment Reconciliation", css_file="theme.css")
 
 with app.setup:
     import marimo as mo
@@ -48,8 +48,11 @@ def with_money(frame: pl.DataFrame, currency: str | None) -> pl.DataFrame:
 
 @app.cell
 def _():
-    mo.md(r"""
-    # Payment Reconciliation
+    _intro = mo.md(r"""
+    <div class="recon-title">
+      <img src="public/receipt-128.png" alt="" />
+      <h1>Payment Reconciliation</h1>
+    </div>
 
     Matches a payment processor's export (charges, refunds, fees, payouts) against the general
     ledger, explains every difference with a likely cause, and keeps an audit trail of every
@@ -62,6 +65,11 @@ def _():
     **Breaks** tab is the analyst's to-do list: every record that didn't match, with a likely
     cause. Move the sliders to see the trade-off between matching more and missing mistakes.
     """)
+    _art = mo.Html(
+        '<img class="recon-art" src="public/receipt-checking.webp" width="549" height="466"'
+        ' alt="" />'
+    )
+    mo.hstack([_intro, _art], widths=[3, 1.2], align="center", gap=2)
 
 
 @app.cell
@@ -329,6 +337,17 @@ def _(audit, card, currency, ledger, processor, rec):
     )
     # Four short tabs fit a phone; the explanation sits below them rather than in a fifth tab.
     mo.vstack([_tabs, mo.accordion({"How it works": _how})])
+
+
+@app.cell
+def _():
+    # The same footer as the other demos: what happens to your data, and where the code is.
+    mo.md(
+        '<div class="recon-footer">Uploaded files never leave this page. Synthetic sample data.'
+        ' <a href="https://github.com/mprathirao-stack/payment-reconciliation">'
+        "Source code on GitHub</a>"
+        " · MIT licence</div>"
+    )
 
 
 if __name__ == "__main__":
