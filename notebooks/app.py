@@ -24,6 +24,7 @@ with app.setup:
     from payment_reconciliation.audit import audit_trail
     from payment_reconciliation.breaks import CAUSE_LABELS, work_list
     from payment_reconciliation.inputs import (
+        BANK_TEMPLATE,
         LEDGER_TEMPLATE,
         PROCESSOR_TEMPLATE,
         InputError,
@@ -55,10 +56,11 @@ def _():
     </div>
 
     Matches a payment processor's export (charges, refunds, fees, payouts) against the general
-    ledger, explains every difference with a likely cause, and keeps an audit trail of every
-    decision. Everything runs in your browser: uploaded files never leave this page.
+    ledger and the bank statement, explains every difference with a likely cause, and keeps an
+    audit trail of every decision. Everything runs in your browser: uploaded files never leave
+    this page.
 
-    The sample is **synthetic**: one month of made-up card payments with 21 planted mistakes
+    The sample is **synthetic**: one month of made-up card payments with 30 planted mistakes
     (3 of each kind) so you can see whether the engine finds them.
 
     **How to read it:** the four numbers are what a controller checks at month-end close. The
@@ -85,17 +87,21 @@ def _():
     tolerance = mo.ui.slider(0, 500, value=1, label="Amount tolerance (cents)", show_value=True)
     processor_file = mo.ui.file(filetypes=[".csv"], label="Processor export (CSV)")
     ledger_file = mo.ui.file(filetypes=[".csv"], label="Ledger extract (CSV)")
-    return ledger_file, processor_file, seed, source, tolerance, window
+    bank_file = mo.ui.file(filetypes=[".csv"], label="Bank statement (CSV, optional)")
+    return bank_file, ledger_file, processor_file, seed, source, tolerance, window
 
 
 @app.cell
-def _(ledger_file, processor_file, seed, source, tolerance, window):
+def _(bank_file, ledger_file, processor_file, seed, source, tolerance, window):
     _upload_help = mo.md(
-        "<small>Two CSVs with a header row. Processor: `txn_id, type (charge/refund/payout), "
+        "<small>CSVs with a header row. Processor: `txn_id, type (charge/refund/payout), "
         "created_on, amount, currency, reference`, plus `fee` and `payout_id` to match fees. "
         "Ledger: `entry_id, posted_on, kind (sale/refund/fee/cash), amount, currency, "
-        "reference`. Dates as YYYY-MM-DD; money out (refunds, fees, payouts) negative on both "
-        "sides. Start from a template:</small>"
+        "reference`. Bank (optional, adds the three-way match): `line_id, posted_on, amount, "
+        "currency, description`; deposits whose description names the processor (`CARDCO` "
+        "here) are matched, other lines are set aside. Dates as YYYY-MM-DD; money out "
+        "(refunds, fees, payouts) negative in the processor and ledger files, deposits "
+        "positive at the bank. Start from a template:</small>"
     )
     _templates = mo.hstack(
         [
@@ -111,6 +117,12 @@ def _(ledger_file, processor_file, seed, source, tolerance, window):
                 mimetype="text/csv",
                 label="Ledger template",
             ),
+            mo.download(
+                data=BANK_TEMPLATE.encode(),
+                filename="bank-template.csv",
+                mimetype="text/csv",
+                label="Bank template",
+            ),
         ],
         justify="start",
         wrap=True,
@@ -119,7 +131,7 @@ def _(ledger_file, processor_file, seed, source, tolerance, window):
         [seed]
         if source.value.startswith("Sample")
         else [
-            mo.hstack([processor_file, ledger_file], justify="start", wrap=True),
+            mo.hstack([processor_file, ledger_file, bank_file], justify="start", wrap=True),
             _upload_help,
             _templates,
         ]
@@ -138,17 +150,19 @@ def _(ledger_file, processor_file, seed, source, tolerance, window):
 
 
 @app.cell
-def _(ledger_file, processor_file, seed, source):
+def _(bank_file, ledger_file, processor_file, seed, source):
     if source.value.startswith("Sample"):
         sample = generate(seed=int(seed.value))
-        processor, ledger, truth, warnings = sample.processor, sample.ledger, sample.truth, []
+        processor, ledger, bank = sample.processor, sample.ledger, sample.bank
+        truth, warnings = sample.truth, []
     else:
         mo.stop(
             not (processor_file.value and ledger_file.value),
             mo.callout(
                 mo.md(
-                    "Upload both files to start. The templates above show the columns each "
-                    "one needs, and reconcile cleanly as they are."
+                    "Upload the processor and ledger files to start; the bank statement is "
+                    "optional. The templates above show the columns each one needs, and "
+                    "reconcile cleanly as they are."
                 ),
                 kind="info",
             ),
@@ -157,17 +171,23 @@ def _(ledger_file, processor_file, seed, source):
             _files = prepare(
                 read_csv_bytes(processor_file.contents(), processor_file.name()),
                 read_csv_bytes(ledger_file.contents(), ledger_file.name()),
+                read_csv_bytes(bank_file.contents(), bank_file.name()) if bank_file.value else None,
             )
         except InputError as error:
             mo.stop(True, mo.callout(mo.md(str(error)), kind="danger"))
-        processor, ledger, warnings = _files.processor, _files.ledger, _files.warnings
+        processor, ledger, bank, warnings = (
+            _files.processor,
+            _files.ledger,
+            _files.bank,
+            _files.warnings,
+        )
         truth = None
-    return ledger, processor, truth, warnings
+    return bank, ledger, processor, truth, warnings
 
 
 @app.cell
-def _(ledger, processor, tolerance, window):
-    rec = reconcile(processor, ledger, Settings(int(window.value), int(tolerance.value)))
+def _(bank, ledger, processor, tolerance, window):
+    rec = reconcile(processor, ledger, Settings(int(window.value), int(tolerance.value)), bank)
     audit = audit_trail(rec)
     card = scorecard(audit)
     currency = run_currency(processor["currency"])
@@ -232,7 +252,7 @@ def _(rec, truth):
 
 
 @app.cell
-def _(audit, card, currency, ledger, processor, rec):
+def _(audit, bank, card, currency, ledger, processor, rec):
     # Each break keeps its own currency: an FX break's ledger side is in the booked currency.
     _breaks = with_money(
         rec.breaks.select(
@@ -249,7 +269,17 @@ def _(audit, card, currency, ledger, processor, rec):
         ),
         currency,
     )
-    _matches = rec.matches.group_by("rule").len("records").sort("rule")
+    _rules = [rec.matches.select("rule")]
+    if rec.bank is not None:
+        _rules.append(rec.bank.matches.select("rule"))
+    _matches = pl.concat(_rules).group_by("rule").len("records").sort("rule")
+    if bank is None:
+        _proof_note = "No bank statement given: upload one to add the bank deposits."
+    else:
+        _proof_note = (
+            "The same money three ways: what the processor paid out, what the ledger booked as "
+            "cash, and what reached the bank. A difference is what that leg's breaks add up to."
+        )
     _how = mo.md(r"""
     **1. Line up both sides.** Processor charges, refunds and payouts, and ledger entries, are put
     in the same shape. Each payout's fees are summed, because the ledger books one fee entry per
@@ -265,8 +295,15 @@ def _(audit, card, currency, ledger, processor, rec):
     duplicate, missing on either side, or an unbooked fee. These are where an analyst should
     look first, not a verdict.
 
-    **4. Keep the evidence.** The audit trail has one row per record with the rule or cause, the
-    counterpart, the reason and the settings used. The scorecard is SQL over that trail.
+    **4. Follow the cash to the bank (three-way match).** Each payout should arrive as a bank
+    deposit. Deposits that name their payout match by that id; deposits whose id the bank cut
+    off match on amount within the date window. A payout with no deposit, a deposit short by
+    a bank fee, or a deposit no payout explains each becomes a break. Lines that don't name the
+    processor (rent, payroll) are set aside, not flagged.
+
+    **5. Keep the evidence.** The audit trail has one row per record with the rule or cause, the
+    counterpart, the reason and the settings used. The scorecard, including the cash proof, is
+    SQL over that trail.
     """)
     _tabs = mo.ui.tabs(
         {
@@ -288,6 +325,9 @@ def _(audit, card, currency, ledger, processor, rec):
             ),
             "Scorecard": mo.vstack(
                 [
+                    mo.md("**Cash proof**"),
+                    mo.md(f"<small>{_proof_note}</small>"),
+                    mo.ui.table(with_money(card.cash_proof, currency), selection=None),
                     mo.md("**Open issues by cause**"),
                     mo.ui.table(with_money(card.by_cause, currency), selection=None),
                     mo.md("**Open issues by age**"),
@@ -325,12 +365,29 @@ def _(audit, card, currency, ledger, processor, rec):
                                 mimetype="text/csv",
                                 label="Download ledger CSV",
                             ),
+                            *(
+                                []
+                                if bank is None
+                                else [
+                                    mo.download(
+                                        data=bank.write_csv().encode(),
+                                        filename="bank.csv",
+                                        mimetype="text/csv",
+                                        label="Download bank CSV",
+                                    )
+                                ]
+                            ),
                         ],
                         justify="start",
                         wrap=True,
                     ),
                     mo.ui.table(processor, page_size=10, selection=None, label="Processor"),
                     mo.ui.table(ledger, page_size=10, selection=None, label="Ledger"),
+                    *(
+                        []
+                        if bank is None
+                        else [mo.ui.table(bank, page_size=10, selection=None, label="Bank")]
+                    ),
                 ]
             ),
         }
