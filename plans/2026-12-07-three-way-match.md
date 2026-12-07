@@ -19,16 +19,16 @@ Decisions
   (`unexpected_deposit`). 21 planted mistakes become 30.
 
 ## Steps
-1. Synthetic bank statement with the planted bank breaks and other activity — done when: tests show
+1. [x] Synthetic bank statement with the planted bank breaks and other activity — done when: tests show
    the clean deposits equal their payouts and each new cause is planted three times.
-2. `bank.py`: deposits in scope, matching in two passes, a cause for every leftover — done when:
+2. [x] `bank.py`: deposits in scope, matching in two passes, a cause for every leftover — done when:
    unit tests cover each pass and each cause, and the sample's bank leg finds all 9 with no extras.
-3. Wire it in: `reconcile(..., bank=)`, audit trail rows for the bank side, truth check across both
+3. [x] Wire it in: `reconcile(..., bank=)`, audit trail rows for the bank side, truth check across both
    legs, a cash-proof query in the SQL scorecard, CLI `--bank` — done when: all 30 planted mistakes
    are found with no false alarms at the default settings, and every record has one audit row per leg.
-4. Uploads: optional bank CSV with the same checks and a template that reconciles cleanly — done
+4. [x] Uploads: optional bank CSV with the same checks and a template that reconciles cleanly — done
    when: input tests pass for good, bad and missing bank files.
-5. The app: bank upload, bank data tab, intro and "How it works" text, cash proof in the scorecard;
+5. [x] The app: bank upload, bank data tab, intro and "How it works" text, cash proof in the scorecard;
    loading screen preview and README screenshots refreshed — done when: the notebook runs headless,
    the browser-version CI passes, and the page shows 30 of 30 found.
 6. Docs (decision D12, roadmap, README results), ship and redeploy.
