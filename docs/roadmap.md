@@ -19,6 +19,8 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] Money labelled in the data's currency; four tabs that fit a phone screen
 - [x] Fixes: the app now draws a run with nothing to clear; a copy of an unmatched entry is a
       duplicate, not "missing"; timestamps and leading-zero ids in uploads
+- [x] Its own look (D10): receipt mascot, forest green on ledger paper, serif headings, footer,
+      new link-preview card
 
 ## v2: three-way match
 - Bank statement as a third source: processor payout → ledger cash → bank deposit
