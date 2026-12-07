@@ -22,9 +22,12 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from payment_reconciliation.bank import DEFAULT_PROCESSOR_NAME
+
 PROCESSOR_REQUIRED = ("txn_id", "type", "created_on", "amount", "currency", "reference")
 PROCESSOR_OPTIONAL = ("fee", "payout_id")  # needed only to match fee entries
 LEDGER_REQUIRED = ("entry_id", "posted_on", "kind", "amount", "currency", "reference")
+BANK_REQUIRED = ("line_id", "posted_on", "amount", "currency", "description")
 
 PROCESSOR_TYPES = ("charge", "refund", "payout")
 LEDGER_KINDS = ("sale", "refund", "fee", "cash")
@@ -48,6 +51,11 @@ JE-003,2026-11-04,refund,-45.50,USD,ORD-1002,Card refund
 JE-004,2026-11-05,fee,-5.40,USD,po_01,Processing fees
 JE-005,2026-11-06,cash,-160.10,USD,po_01,Processor deposit
 """
+# The bank names the processor on its deposits (CARDCO in the sample); other lines are left out.
+BANK_TEMPLATE = """line_id,posted_on,amount,currency,description
+BNK-001,2026-11-01,-1850.00,USD,RENT NOVEMBER
+BNK-002,2026-11-06,160.10,USD,CARDCO PAYOUT po_01
+"""
 
 
 class InputError(ValueError):
@@ -59,6 +67,7 @@ class Prepared:
     processor: pl.DataFrame
     ledger: pl.DataFrame
     warnings: list[str]
+    bank: pl.DataFrame | None = None
 
 
 def read_csv_bytes(contents: bytes, name: str) -> pl.DataFrame:
@@ -109,6 +118,8 @@ def clean(frame: pl.DataFrame, side: str) -> pl.DataFrame:
     """Trim, normalize case and parse dates and amounts. Unreadable values become missing."""
     frame = frame.rename({c: c.strip() for c in frame.columns})
     date_col, kind_col = ("created_on", "type") if side == "processor" else ("posted_on", "kind")
+    if side == "bank":
+        kind_col = ""  # a bank statement has no kind column
     exprs = []
     for c in frame.columns:
         if c == date_col:
@@ -217,21 +228,52 @@ def validate(processor: pl.DataFrame, ledger: pl.DataFrame) -> list[str]:
     return warnings
 
 
-def prepare(processor: pl.DataFrame, ledger: pl.DataFrame) -> Prepared:
-    """Clean both files and check them; raise InputError listing every problem found."""
+def _check_bank(bank: pl.DataFrame, processor_name: str) -> list[str]:
+    """Raise InputError for a bank statement that can't be used; return warnings."""
+    if bank.height == 0:
+        raise InputError("Bank file has no rows.")
+    if bank["line_id"].n_unique() != bank.height:
+        raise InputError("Bank file has repeated line_id values; each row needs its own id.")
+    names = bank["description"].cast(pl.String).fill_null("").str.to_lowercase()
+    if not names.str.contains(processor_name.strip().lower(), literal=True).any():
+        return [
+            f"No line in the bank file names {processor_name}, so none is treated as a processor "
+            "deposit and every payout will show as a missing deposit."
+        ]
+    return []
+
+
+def prepare(
+    processor: pl.DataFrame,
+    ledger: pl.DataFrame,
+    bank: pl.DataFrame | None = None,
+    processor_name: str = DEFAULT_PROCESSOR_NAME,
+) -> Prepared:
+    """Clean the files and check them; raise InputError listing every problem found.
+
+    The bank statement is optional: without one, the run is the two-way processor ↔ ledger match.
+    """
     p_raw = processor.rename({c: c.strip() for c in processor.columns})
     g_raw = ledger.rename({c: c.strip() for c in ledger.columns})
-    for frame, name, required in (
-        (p_raw, "Processor file", PROCESSOR_REQUIRED),
-        (g_raw, "Ledger file", LEDGER_REQUIRED),
-    ):
+    b_raw = bank.rename({c: c.strip() for c in bank.columns}) if bank is not None else None
+    files = [(p_raw, "Processor file", PROCESSOR_REQUIRED), (g_raw, "Ledger file", LEDGER_REQUIRED)]
+    if b_raw is not None:
+        files.append((b_raw, "Bank file", BANK_REQUIRED))
+    for frame, name, required in files:
         missing = [c for c in required if c not in frame.columns]
         if missing:
             raise InputError(f"{name} is missing column(s): {', '.join(missing)}.")
     p, g = clean(p_raw, "processor"), clean(g_raw, "ledger")
+    b = clean(b_raw, "bank") if b_raw is not None else None
     issues = _quality_issues(p_raw, p, "Processor file", PROCESSOR_REQUIRED) + _quality_issues(
         g_raw, g, "Ledger file", LEDGER_REQUIRED
     )
+    if b_raw is not None and b is not None:
+        # A blank description is fine (it just won't name the processor); the rest must be there.
+        issues += _quality_issues(b_raw, b, "Bank file", BANK_REQUIRED[:-1])
     if issues:
         raise InputError("Some values need fixing before matching:\n\n- " + "\n- ".join(issues))
-    return Prepared(p, g, validate(p, g))
+    warnings = validate(p, g)
+    if b is not None:
+        warnings += _check_bank(b, processor_name)
+    return Prepared(p, g, warnings, b)

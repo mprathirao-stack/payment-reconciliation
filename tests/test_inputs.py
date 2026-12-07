@@ -5,6 +5,7 @@ import pytest
 
 from payment_reconciliation.audit import audit_trail
 from payment_reconciliation.inputs import (
+    BANK_TEMPLATE,
     LEDGER_TEMPLATE,
     PROCESSOR_TEMPLATE,
     InputError,
@@ -122,4 +123,83 @@ def test_sample_files_round_trip_through_csv() -> None:
     files = load(data.processor.write_csv().encode(), data.ledger.write_csv().encode())
     from_csv = reconcile(files.processor, files.ledger)
     direct = reconcile(data.processor, data.ledger)
+    assert from_csv.breaks.equals(direct.breaks)
+
+
+BANK_CSV = b"""line_id,posted_on,amount,currency,description
+B1,2026-11-11,25.00,USD,CARDCO PAYOUT po_1
+"""
+
+
+def test_without_a_bank_file_there_is_no_bank() -> None:
+    assert load(PROCESSOR_CSV, LEDGER_CSV).bank is None
+
+
+def test_a_bank_file_is_cleaned_like_the_others() -> None:
+    bank = BANK_CSV.replace(b"25.00", b'" $1,025.00 "').replace(b"2026-11-11", b"2026-11-11T09:30")
+    files = prepare(
+        read_csv_bytes(PROCESSOR_CSV, "p"),
+        read_csv_bytes(LEDGER_CSV, "g"),
+        read_csv_bytes(bank, "b"),
+    )
+    assert files.bank is not None
+    assert files.bank.row(0) == ("B1", date(2026, 11, 11), 1025.0, "USD", "CARDCO PAYOUT po_1")
+
+
+@pytest.mark.parametrize(
+    ("bank", "message"),
+    [
+        (BANK_CSV.replace(b"description", b"memo"), "Bank file is missing column(s): description"),
+        (BANK_CSV.split(b"\n")[0] + b"\n", "Bank file has no rows"),
+        (BANK_CSV + b"B1,2026-11-12,5.00,USD,X\n", "repeated line_id"),
+        (
+            BANK_CSV.replace(b"2026-11-11", b"11/11/2026"),
+            "Bank file: unreadable posted_on on line 2",
+        ),
+        (BANK_CSV.replace(b"25.00", b"twenty"), "Bank file: unreadable amount on line 2"),
+    ],
+)
+def test_bad_bank_files_explain_the_problem(bank: bytes, message: str) -> None:
+    with pytest.raises(InputError, match=re.escape(message)):
+        prepare(
+            read_csv_bytes(PROCESSOR_CSV, "p"),
+            read_csv_bytes(LEDGER_CSV, "g"),
+            read_csv_bytes(bank, "b"),
+        )
+
+
+def test_a_bank_file_that_never_names_the_processor_is_flagged() -> None:
+    bank = BANK_CSV.replace(b"CARDCO PAYOUT po_1", b"ACH CREDIT")
+    files = prepare(
+        read_csv_bytes(PROCESSOR_CSV, "p"),
+        read_csv_bytes(LEDGER_CSV, "g"),
+        read_csv_bytes(bank, "b"),
+    )
+    assert any("No line in the bank file names CARDCO" in w for w in files.warnings)
+
+
+def test_three_templates_reconcile_cleanly() -> None:
+    files = prepare(
+        read_csv_bytes(PROCESSOR_TEMPLATE.encode(), "p"),
+        read_csv_bytes(LEDGER_TEMPLATE.encode(), "g"),
+        read_csv_bytes(BANK_TEMPLATE.encode(), "b"),
+    )
+    assert files.warnings == []
+    rec = reconcile(files.processor, files.ledger, bank_statement=files.bank)
+    assert rec.breaks.height == 0
+    card = scorecard(audit_trail(rec))
+    assert card.headline["match_rate_pct"][0] == 100.0
+    assert card.cash_proof["vs_payouts_cents"].to_list() == [0, 0, 0]
+
+
+def test_sample_bank_round_trips_through_csv() -> None:
+    data = generate(seed=7)
+    files = prepare(
+        read_csv_bytes(data.processor.write_csv().encode(), "p"),
+        read_csv_bytes(data.ledger.write_csv().encode(), "g"),
+        read_csv_bytes(data.bank.write_csv().encode(), "b"),
+    )
+    assert files.warnings == []
+    from_csv = reconcile(files.processor, files.ledger, bank_statement=files.bank)
+    direct = reconcile(data.processor, data.ledger, bank_statement=data.bank)
     assert from_csv.breaks.equals(direct.breaks)

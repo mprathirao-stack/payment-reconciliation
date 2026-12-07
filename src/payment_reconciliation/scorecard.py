@@ -3,6 +3,9 @@
 Values are absolute amounts in cents: refunds and payouts are money out, but they are still
 volume a controller needs reconciled. The ledger side can include entries booked in another
 currency (the FX breaks); those are summed at face value and are always breaks.
+
+Bank lines set aside as other account activity (``outcome = 'excluded'``) are counted on their own
+and left out of match rates: they were never part of the card reconciliation.
 """
 
 from __future__ import annotations
@@ -30,12 +33,15 @@ AUDIT_ARROW_SCHEMA = pa.schema([(c, _ARROW_TYPES.get(c, pa.string())) for c in A
 SUMMARY_SQL = """
 select
     side,
-    count(*)                                                        as records,
+    count(*) filter (where outcome <> 'excluded')                   as records,
     count(*) filter (where outcome = 'matched')                     as matched,
     count(*) filter (where outcome = 'break')                       as breaks,
-    round(100.0 * count(*) filter (where outcome = 'matched') / count(*), 1)::double
+    count(*) filter (where outcome = 'excluded')                    as set_aside,
+    round(100.0 * count(*) filter (where outcome = 'matched')
+          / count(*) filter (where outcome <> 'excluded'), 1)::double
                                                                     as match_rate_pct,
-    sum(abs(amount_cents))::bigint                                  as total_cents,
+    coalesce(sum(abs(amount_cents)) filter (where outcome <> 'excluded'), 0)::bigint
+                                                                    as total_cents,
     coalesce(sum(abs(amount_cents)) filter (where outcome = 'matched'), 0)::bigint
                                                                     as matched_cents,
     coalesce(sum(abs(amount_cents)) filter (where outcome = 'break'), 0)::bigint
@@ -83,7 +89,8 @@ order by min(age_days)
 # The headline a controller reads first.
 HEADLINE_SQL = """
 select
-    round(100.0 * count(*) filter (where outcome = 'matched') / count(*), 1)::double
+    round(100.0 * count(*) filter (where outcome = 'matched')
+          / count(*) filter (where outcome <> 'excluded'), 1)::double
                                                                   as match_rate_pct,
     count(*) filter (where primary_break)                         as open_issues,
     coalesce(sum(abs(amount_cents)) filter (where primary_break), 0)::bigint
@@ -91,6 +98,30 @@ select
     max(datediff('day', date, $as_of::date)) filter (where primary_break)
                                                                   as oldest_issue_days
 from audit
+"""
+
+
+# The cash proof: the same money seen three ways. Payouts the processor sent, cash the ledger
+# booked, deposits the bank received, each total compared with the payouts. A difference is what
+# the breaks on that leg add up to. The bank row only appears when there is a bank statement.
+CASH_PROOF_SQL = """
+with totals as (
+    select 1 as step, 'Processor payouts' as source, coalesce(sum(-amount_cents), 0) as total_cents
+    from audit where side = 'processor' and kind = 'cash'
+    union all
+    select 2, 'Ledger cash', coalesce(sum(-amount_cents), 0)
+    from audit where side = 'ledger' and kind = 'cash'
+    union all
+    select 3, 'Bank deposits', coalesce(sum(amount_cents), 0)
+    from audit where side = 'bank' and kind = 'deposit'
+    having count(*) > 0
+)
+select
+    source,
+    total_cents::bigint                                                         as total_cents,
+    (total_cents - first_value(total_cents) over (order by step))::bigint       as vs_payouts_cents
+from totals
+order by step
 """
 
 
@@ -124,6 +155,7 @@ class Scorecard:
     summary: pl.DataFrame
     by_cause: pl.DataFrame
     aging: pl.DataFrame
+    cash_proof: pl.DataFrame
 
 
 def scorecard(audit: pl.DataFrame, as_of: date | None = None) -> Scorecard:
@@ -150,6 +182,7 @@ def scorecard(audit: pl.DataFrame, as_of: date | None = None) -> Scorecard:
             summary=run(SUMMARY_SQL),
             by_cause=run(BY_CAUSE_SQL),
             aging=run(AGING_SQL),
+            cash_proof=run(CASH_PROOF_SQL),
         )
     finally:
         con.close()
