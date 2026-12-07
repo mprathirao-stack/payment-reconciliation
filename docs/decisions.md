@@ -59,3 +59,13 @@ processor settles in: the ledger booking a sale in EUR is an FX break to explain
 currency for the run. USD shows as "$", others by code ("EUR 1,234.50"). A processor in several
 currencies is shown at face value and labelled "mixed currencies" rather than with a symbol that
 would be wrong for part of the total. The breaks table shows each break's own currency.
+
+**D10. Its own look, one of a family.** The demo used marimo's default theme. It now has its own:
+a receipt mascot in reading glasses, forest-green ink on ledger paper, and Source Serif 4 (OFL,
+served with the app, licence in `notebooks/public/fonts/`) for headings. The mascot and the
+illustration were made with a local image model and kept as generated (background removed). The
+look is one stylesheet, `notebooks/theme.css`, named as the notebook's `css_file`: it sets marimo's
+own colour variables (including the blue its sliders and radios use), so no component is
+restyled by hand. Trade-offs: the export now runs from `notebooks/`, because marimo finds the
+stylesheet relative to where it runs; and a marimo upgrade that renames those variables would
+quietly bring the blue back, so check the controls after upgrading.
