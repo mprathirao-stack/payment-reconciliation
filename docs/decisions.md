@@ -69,3 +69,15 @@ own colour variables (including the blue its sliders and radios use), so no comp
 restyled by hand. Trade-offs: the export now runs from `notebooks/`, because marimo finds the
 stylesheet relative to where it runs; and a marimo upgrade that renames those variables would
 quietly bring the blue back, so check the controls after upgrading.
+
+**D11. Say what is happening while the app starts.** The demo runs Python, Polars and DuckDB in the
+visitor's browser. On a first visit that means about 60 MB of downloads (Polars 18 MB, pyarrow
+10 MB, DuckDB 9 MB, Python itself about 6 MB) and, measured on the live site, about 18 seconds on
+a fast link and about 32 seconds on a 25 Mbit/s home connection. Until then the page was blank,
+which reads as broken. Now a plain page arrives at once: the title, what the app does, the three
+steps it is going through with a seconds counter, and a picture of the numbers it will show. It
+is removed when the app's first numbers appear (marimo draws them inside shadow DOM, so the check
+looks there), or after three minutes so an error from the app is never hidden. Trade-offs: the
+wait itself is unchanged. Dropping DuckDB and pyarrow for Polars' own SQL would save about 23 MB,
+but DuckDB is part of what the project shows, so it stays. The screen is inserted by the build
+script, which fails if marimo's page layout changes and the screen can't be added.

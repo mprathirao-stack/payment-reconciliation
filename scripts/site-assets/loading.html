@@ -1,0 +1,107 @@
+    <!-- Shown the moment the page arrives, while Python and the data libraries download and the
+         notebook runs (15 to 40 seconds on a first visit). Removed as soon as the app's first
+         numbers are on screen. Inserted after <body> by scripts/build-site.sh. -->
+    <div id="recon-loading">
+      <style>
+        #recon-loading {
+          position: fixed; inset: 0; z-index: 2147483000; overflow: auto;
+          background: #faf6ec; color: #1d2a22;
+          font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        #recon-loading .wrap { max-width: 760px; margin: 0 auto; padding: 56px 24px 40px; }
+        #recon-loading .title { display: flex; align-items: center; gap: 14px; }
+        #recon-loading .title img { width: 56px; height: 56px; }
+        #recon-loading h1 {
+          margin: 0; font: 500 clamp(28px, 5vw, 40px)/1.15 "Source Serif 4", Georgia, serif;
+        }
+        #recon-loading .lead { margin: 18px 0 0; color: #4a5547; }
+        #recon-loading .panel {
+          margin-top: 28px; padding: 22px 24px; border: 1px solid #e3dcc8; border-radius: 20px;
+          background: #fffdf7;
+        }
+        #recon-loading .status { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+        #recon-loading .spinner {
+          width: 18px; height: 18px; flex: none; border-radius: 50%;
+          border: 2.5px solid #c9dacb; border-top-color: #1f5132;
+          animation: recon-spin 0.9s linear infinite;
+        }
+        @keyframes recon-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { #recon-loading .spinner { animation: none; } }
+        #recon-loading .elapsed { margin-left: auto; white-space: nowrap; font-weight: 400; color: #5a6358; font-variant-numeric: tabular-nums; }
+        #recon-loading ol { margin: 16px 0 0; padding-left: 22px; color: #3a4538; list-style: decimal; }
+        #recon-loading li { margin: 6px 0; }
+        #recon-loading .note { margin: 14px 0 0; font-size: 14px; color: #5a6358; }
+        #recon-loading .preview { margin-top: 28px; }
+        #recon-loading .preview p { margin: 0 0 8px; font-size: 14px; color: #5a6358; }
+        #recon-loading .preview img { width: 100%; height: auto; border-radius: 14px; border: 1px solid #e3dcc8; opacity: 0.85; }
+        #recon-loading .slow { display: none; margin: 14px 0 0; font-size: 14px; }
+        #recon-loading.is-slow .slow { display: block; }
+        #recon-loading a { color: #1f6b3d; }
+      </style>
+      <div class="wrap">
+        <div class="title">
+          <img src="./public/receipt-128.png" alt="" width="56" height="56" />
+          <h1>Payment Reconciliation</h1>
+        </div>
+        <p class="lead">
+          Matches a payment processor's export against the general ledger, explains every difference
+          with a likely cause, and keeps an audit trail. It runs entirely in your browser, so nothing
+          you upload leaves this page.
+        </p>
+
+        <div class="panel">
+          <div class="status" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Starting the app in your browser</span>
+            <span class="elapsed" aria-hidden="true"><span id="recon-seconds">0</span> s</span>
+          </div>
+          <ol>
+            <li>Download Python and the marimo runtime, built for the browser (about 12 MB).</li>
+            <li>Download the data libraries the matching engine uses: Polars, DuckDB, pyarrow and their helpers (about 45 MB).</li>
+            <li>Run the reconciliation on the synthetic sample month and draw the results.</li>
+          </ol>
+          <p class="note">
+            This takes 15 to 40 seconds on a first visit, depending on your connection. Your browser
+            keeps the downloads, so the next visit starts in a few seconds.
+          </p>
+          <p class="slow">
+            Still working: on a slow connection the download can take a minute or more. If nothing
+            changes, reload the page, or <a href="https://github.com/mprathirao-stack/payment-reconciliation">read the code and screenshots on GitHub</a>.
+          </p>
+        </div>
+
+        <div class="preview">
+          <p>What you'll see: the month-end numbers for the sample month.</p>
+          <img src="./public/preview-results.webp" width="1088" height="200"
+               alt="Preview: 96.0% of records matched, 21 open issues worth $5,067.76, all 21 planted mistakes found" />
+        </div>
+      </div>
+      <script>
+        (function () {
+          var box = document.getElementById("recon-loading");
+          var secs = document.getElementById("recon-seconds");
+          var start = Date.now();
+          function shows(node, text) {
+            if (!node) return false;
+            if ((node.textContent || "").indexOf(text) !== -1) return true;
+            var all = node.querySelectorAll("*");
+            for (var i = 0; i < all.length; i++) {
+              if (all[i].shadowRoot && shows(all[i].shadowRoot, text)) return true;
+            }
+            return false;
+          }
+          var timer = setInterval(function () {
+            var s = Math.round((Date.now() - start) / 1000);
+            secs.textContent = String(s);
+            if (s >= 60) box.classList.add("is-slow");
+            // The app is ready once its first numbers are on screen. marimo draws them inside its
+            // components' shadow DOM, so look there as well as in the page itself.
+            // After three minutes, step aside anyway so an error message from the app can be seen.
+            if (s >= 180 || shows(document.getElementById("root"), "Records matched")) {
+              clearInterval(timer);
+              box.remove();
+            }
+          }, 500);
+        })();
+      </script>
+    </div>
