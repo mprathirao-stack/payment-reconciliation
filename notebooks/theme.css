@@ -1,0 +1,125 @@
+/* The app's look: forest-green ink on ledger paper, with a dark green-black night mode. marimo reads
+   these variables for every component; the notebook names this file as its css_file. Headings use
+   Source Serif 4 (SIL Open Font License, public/fonts/OFL.txt), served with the app. */
+@font-face {
+	font-family: "Source Serif 4";
+	src: url("./public/fonts/source-serif-4-latin-wght-normal.woff2") format("woff2");
+	font-weight: 200 900;
+	font-display: swap;
+}
+
+/* Doubled selectors so these win over marimo's own theme, which loads after this file. */
+:root:root,
+.light.light {
+	--marimo-heading-font: "Source Serif 4", Georgia, serif;
+	--background: #faf6ec; /* ledger paper */
+	--card: #fffdf7;
+	--popover: #fffdf7;
+	--foreground: #1d2a22;
+	--card-foreground: #1d2a22;
+	--popover-foreground: #1d2a22;
+	--muted: #f1ebdb;
+	--muted-foreground: #5a6358;
+	--secondary: #f1ebdb;
+	--secondary-foreground: #1d2a22;
+	--accent: #e8f0e4;
+	--accent-foreground: #1f5132;
+	--border: #e3dcc8;
+	--primary: #1f5132; /* forest ink */
+	--primary-foreground: #fffdf7;
+	--brand: #1f5132;
+	--brand-foreground: #fffdf7;
+	--brand-hover: #173f27;
+	--link: #1f6b3d;
+	--link-visited: #4f6b2a;
+	/* marimo's controls (sliders, radios, focus rings) use the blue scale: make it forest green. */
+	--blue-1: #fbfdfa;
+	--blue-2: #f2f7f1;
+	--blue-3: #e4efe3;
+	--blue-4: #d4e6d4;
+	--blue-5: #c1d9c3;
+	--blue-6: #a9c9ad;
+	--blue-7: #87b28f;
+	--blue-8: #5c8f69;
+	--blue-9: #1f5132;
+	--blue-10: #173f27;
+	--blue-11: #1f5132;
+	--blue-12: #13301e;
+	/* the sliders use Tailwind's blue directly */
+	--color-blue-500: #2f6b45;
+	--color-blue-300: #a9c9ad;
+}
+
+.dark.dark,
+.dark-theme.dark-theme {
+	--background: #121814;
+	--card: #1a221c;
+	--popover: #1a221c;
+	--foreground: #ece7d8;
+	--card-foreground: #ece7d8;
+	--popover-foreground: #ece7d8;
+	--muted: #222b24;
+	--muted-foreground: #b3b8a8;
+	--secondary: #222b24;
+	--secondary-foreground: #ece7d8;
+	--accent: #22362a;
+	--accent-foreground: #b9dcc2;
+	--border: #343d35;
+	--primary: #8fc39d;
+	--primary-foreground: #121814;
+	--brand: #8fc39d;
+	--brand-foreground: #121814;
+	--brand-hover: #a7d3b2;
+	--link: #9fd3ad;
+	--link-visited: #c4d39f;
+	--blue-1: #0f1611;
+	--blue-2: #142017;
+	--blue-3: #1a2d1f;
+	--blue-4: #1f3a26;
+	--blue-5: #26472e;
+	--blue-6: #2f5638;
+	--blue-7: #3b6a46;
+	--blue-8: #4d8358;
+	--blue-9: #8fc39d;
+	--blue-10: #a7d3b2;
+	--blue-11: #9fd3ad;
+	--blue-12: #d7eedc;
+}
+
+/* The page header: the mascot beside the title. */
+.recon-title {
+	display: flex;
+	align-items: center;
+	gap: 0.9rem;
+}
+.recon-title img {
+	width: 56px;
+	height: 56px;
+}
+.recon-title h1 {
+	margin: 0 !important;
+}
+
+/* The illustration sits on its own paper card so it reads the same in light and dark. */
+.recon-art {
+	width: 100%;
+	max-width: 300px;
+	border-radius: 1.5rem;
+	background: #fffdf7;
+	padding: 0.75rem;
+	box-shadow: 0 18px 40px -22px rgb(31 81 50 / 0.45);
+}
+
+/* The footer line, like the other demos. */
+.recon-footer {
+	margin-top: 2rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--border);
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
+}
+.recon-footer a {
+	color: var(--foreground);
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
