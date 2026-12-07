@@ -23,9 +23,14 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] Its own look (D10): receipt mascot, forest green on ledger paper, serif headings, footer,
       new link-preview card
 
-## v2: three-way match
-- Bank statement as a third source: processor payout → ledger cash → bank deposit
-- Matching across currencies with daily FX rates; explain FX breaks down to the rate used
+## v2: three-way match (December 2026)
+- [x] Bank statement as a third source: processor payout → ledger cash → bank deposit (D12)
+- [x] Deposits matched by payout id, or by amount and date when the bank cut the id off
+- [x] Three new planted causes (deposit missing, deposit amount differs, unexpected deposit);
+      all 30 planted mistakes found on every commit
+- [x] Cash proof in the SQL scorecard; other account activity set aside, not flagged
+- [x] Optional bank CSV upload with its own checks and template
+- [ ] Matching across currencies with daily FX rates; explain FX breaks down to the rate used
 
 ## v3: from report to workflow
 - Assign, comment on and clear breaks with a reason; sign-off by a reviewer

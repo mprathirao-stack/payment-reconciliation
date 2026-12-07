@@ -6,27 +6,30 @@ about a real company's books.
 ## Résumé bullet
 
 **Short (one line):**
-> Built an open-source payment reconciliation engine (Python, Polars, DuckDB SQL) that matches
-> processor exports to the general ledger, explains every break and keeps a per-record audit
-> trail; it finds all 84 planted breaks across four test months, with 85 automated tests in CI.
+> Built an open-source three-way payment reconciliation engine (Python, Polars, DuckDB SQL) that
+> matches processor exports to the general ledger and the bank statement, explains every break and
+> keeps a per-record audit trail; it finds all 120 planted breaks across four test months, with 135
+> automated tests in CI.
 
 **Longer (projects section):**
 > **Payment Reconciliation** (open source, Python · Polars · DuckDB · marimo)
 > - Designed rules-based matching in three passes (exact, tolerance-based, many-to-one payout fee
 >   rollup) so every match is explainable to an auditor; matched 96% of records on a synthetic month.
-> - Built break classification for 7 causes (timing, FX, amount mismatch, duplicate, missing on
->   either side, unbooked fee) with a plain-English explanation per break; 84 of 84 planted breaks
->   found with the right cause, no false alarms.
+> - Built break classification for 10 causes (timing, FX, amount mismatch, duplicate, missing on
+>   either side, unbooked fee, and three bank-side causes) with a plain-English explanation per
+>   break; 120 of 120 planted breaks found with the right cause, no false alarms.
+> - Added the bank statement as a third source: payouts matched to deposits by payout id, or by
+>   amount when the bank drops the id, with a SQL cash proof (payouts vs ledger cash vs deposits).
 > - Wrote the controls scorecard in SQL (match rate, tie-out, issues by cause and age) over a
 >   one-row-per-record audit trail; shipped it as an in-browser app with CI on two library versions.
 
 ## LinkedIn "Featured" blurb
 
-> **Payment Reconciliation: processor vs. general ledger, explained**
-> Month-end close slows down when card payouts, fees and refunds don't line up with the ledger. I
-> built an engine that matches them automatically, labels every remaining difference with a likely
+> **Payment Reconciliation: processor, ledger and bank, explained**
+> Month-end close slows down when card payouts, fees and refunds don't line up with the ledger, or
+> the cash doesn't line up with the bank. I built an engine that matches all three automatically, labels every remaining difference with a likely
 > cause ("ledger booked EUR 105.99; the processor settled USD 114.47"), and keeps an audit trail of
-> every decision. On synthetic test data it finds all 84 planted mistakes with the right cause. It
+> every decision. On synthetic test data it finds all 120 planted mistakes with the right cause. It
 > runs in the browser, so you can try it with your own CSVs. Python, Polars, DuckDB SQL, marimo.
 
 ## Talk track (2 minutes)
@@ -38,7 +41,7 @@ about a real company's books.
 3. **Decision 2, tolerances as settings:** loosening them raises the match rate but can hide real
    mistakes; the app shows that live.
 4. **Decision 3, synthetic data with an answer key:** I can't use real payment data, and planting
-   known breaks let me measure detection exactly: 84 of 84 found, tested on every commit.
+   known breaks let me measure detection exactly: 120 of 120 found, tested on every commit.
 5. **What surprised me:** the browser demo runs older, 32-bit builds of the data libraries; one
    crashed on text columns. I isolated it with small browser probes and changed how data is handed
    to DuckDB, and CI now tests both versions.

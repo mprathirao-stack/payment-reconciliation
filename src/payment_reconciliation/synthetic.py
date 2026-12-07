@@ -1,4 +1,5 @@
-"""Seeded synthetic data: a processor export, a general-ledger extract, and the planted breaks.
+"""Seeded synthetic data: a processor export, a general-ledger extract, a bank statement, and
+the planted breaks.
 
 The generator first builds data that reconciles perfectly, then plants known breaks and records
 each one in a truth table. Tests use the truth table to check the engine finds every break.
@@ -9,6 +10,11 @@ Conventions
   out is negative (refunds, fees, payouts).
 - Ledger kinds: ``sale`` (one per charge), ``refund`` (one per refund), ``fee`` (one per payout,
   the total fees of the charges in it) and ``cash`` (one per payout, the bank deposit).
+- The bank statement is the business's account, so a payout arrives as a positive deposit. Its
+  description names the processor (``CARDCO``) and, on most lines, the payout id; some banks cut the
+  id off. It also has other activity (payroll, rent, a transfer) that has nothing to do with cards.
+- The bank statement is generated last, so adding it left the processor and ledger data (and every
+  number from v1) exactly as they were.
 """
 
 from __future__ import annotations
@@ -20,6 +26,8 @@ from pathlib import Path
 
 import polars as pl
 
+from payment_reconciliation.bank import DEFAULT_PROCESSOR_NAME
+
 BREAK_CAUSES: tuple[str, ...] = (
     "timing",
     "unbooked_fee",
@@ -28,11 +36,18 @@ BREAK_CAUSES: tuple[str, ...] = (
     "missing_at_processor",
     "fx",
     "amount_mismatch",
+    "deposit_missing",
+    "deposit_mismatch",
+    "unexpected_deposit",
 )
+BANK_CAUSES = ("deposit_missing", "deposit_mismatch", "unexpected_deposit")  # the bank leg
+LEDGER_CAUSES = tuple(c for c in BREAK_CAUSES if c not in BANK_CAUSES)  # v1's processor ↔ ledger
 
 PAYOUT_DELAY_DAYS = 2  # processor pays out a day's balance two days later (T+2)
 BANK_DELAY_DAYS = 1  # the deposit posts to the ledger a day after the payout
 EUR_TO_USD = 1.08  # fixed rate for planted FX breaks
+PROCESSOR_NAME = DEFAULT_PROCESSOR_NAME  # how the (fictional) processor appears on bank lines
+NO_REFERENCE_SHARE = 0.2  # share of deposits whose description has lost the payout id
 
 PROCESSOR_COLUMNS = (
     "txn_id",
@@ -48,6 +63,7 @@ PROCESSOR_COLUMNS = (
     "payout_id",
 )
 LEDGER_COLUMNS = ("entry_id", "posted_on", "kind", "amount", "currency", "reference", "memo")
+BANK_COLUMNS = ("line_id", "posted_on", "amount", "currency", "description")
 TRUTH_COLUMNS = ("cause", "side", "record_id", "reference", "amount", "note")
 
 
@@ -55,6 +71,7 @@ TRUTH_COLUMNS = ("cause", "side", "record_id", "reference", "amount", "note")
 class SyntheticData:
     processor: pl.DataFrame
     ledger: pl.DataFrame
+    bank: pl.DataFrame
     truth: pl.DataFrame
 
 
@@ -255,6 +272,87 @@ def generate(
 
     ledger = [e for e in ledger if e["entry_id"] not in drop_entries]
 
+    # --- Bank statement (last, so the data above is the same as before it existed) ---------
+    fee_break_payouts = {t["reference"] for t in truth if t["cause"] == "unbooked_fee"}
+    eligible = [p for p in payouts if p["payout_id"] not in fee_break_payouts and p["amount"] < 0]
+    bank_picks = iter(rng.sample(eligible, breaks_per_cause * 2))
+    missing = {next(bank_picks)["payout_id"] for _ in range(breaks_per_cause)}
+    short = {next(bank_picks)["payout_id"] for _ in range(breaks_per_cause)}
+
+    deposits: list[dict] = []
+    for p in payouts:
+        if p["payout_id"] in missing:
+            continue
+        deposit = -p["amount"]  # money out of the processor is money into the bank
+        posted = p["created_on"] + timedelta(days=BANK_DELAY_DAYS)
+        keep_id = p["payout_id"] in short or rng.random() >= NO_REFERENCE_SHARE
+        label = (
+            f"{PROCESSOR_NAME} PAYOUT {p['payout_id']}" if keep_id else f"{PROCESSOR_NAME} PAYOUT"
+        )
+        if p["payout_id"] in short:
+            bank_fee = rng.choice((1_500, 2_500))  # an incoming-transfer fee the bank took
+            deposits.append(
+                {
+                    "posted_on": posted,
+                    "amount": deposit - bank_fee,
+                    "description": label,
+                    "_planted": ("deposit_mismatch", p, bank_fee),
+                }
+            )
+        else:
+            deposits.append({"posted_on": posted, "amount": deposit, "description": label})
+
+    payout_amounts = [-p["amount"] for p in payouts]
+    for n in range(breaks_per_cause):
+        while True:  # a reserve release no payout explains, not close to any payout's amount
+            amount = rng.randint(20_000, 200_000)
+            if all(abs(amount - a) > 1_000 for a in payout_amounts):
+                break
+        posted = month_start + timedelta(days=rng.randrange(days_in_month))
+        deposits.append(
+            {
+                "posted_on": posted,
+                "amount": amount,
+                "description": f"{PROCESSOR_NAME} RESERVE RELEASE RSV-{n + 1:04d}",
+                "_planted": ("unexpected_deposit", None, f"RSV-{n + 1:04d}"),
+            }
+        )
+
+    # Ordinary account activity, out of scope for a card reconciliation.
+    for day, amount, description in (
+        (1, -1_850_000, "RENT NOVEMBER OFFICE LEASE"),
+        (6, 500_000, "TRANSFER FROM SAVINGS"),
+        (14, -2_410_000, "PAYROLL ACH"),
+        (28, -2_395_000, "PAYROLL ACH"),
+        (29, 1_234, "INTEREST PAID"),
+    ):
+        deposits.append(
+            {
+                "posted_on": month_start + timedelta(days=day),
+                "amount": amount,
+                "description": description,
+            }
+        )
+
+    deposits.sort(key=lambda d: (d["posted_on"], d["description"], d["amount"]))
+    for i, d in enumerate(deposits, start=1):
+        d["line_id"] = f"BNK-{i:05d}"
+        d["currency"] = "USD"
+        planted = d.pop("_planted", None)
+        if planted is None:
+            continue
+        cause, p, extra = planted
+        if cause == "deposit_mismatch":
+            note = f"bank took a {_dollars(extra):.2f} fee from payout {p['payout_id']}"
+            record(cause, "bank", d["line_id"], p["payout_id"], -p["amount"], note)
+        else:
+            note = "reserve release with no payout behind it"
+            record(cause, "bank", d["line_id"], extra, d["amount"], note)
+    for p in payouts:
+        if p["payout_id"] in missing:
+            note = f"payout {p['payout_id']} never arrived at the bank"
+            record("deposit_missing", "processor", p["txn_id"], p["payout_id"], -p["amount"], note)
+
     # --- Frames -------------------------------------------------------------------------
     money = ("amount", "fee", "net", "presentment_amount")
     processor_rows = [
@@ -265,22 +363,28 @@ def generate(
         {col: (_dollars(e[col]) if col == "amount" else e[col]) for col in LEDGER_COLUMNS}
         for e in sorted(ledger, key=lambda e: (e["posted_on"], e["entry_id"]))
     ]
+    bank_rows = [
+        {col: (_dollars(d[col]) if col == "amount" else d[col]) for col in BANK_COLUMNS}
+        for d in deposits
+    ]
     truth_rows = [{**t, "amount": _dollars(t["amount"])} for t in truth]
 
     return SyntheticData(
         processor=pl.DataFrame(processor_rows),
         ledger=pl.DataFrame(ledger_rows),
+        bank=pl.DataFrame(bank_rows),
         truth=pl.DataFrame(truth_rows).sort("cause", "record_id"),
     )
 
 
 def write(data: SyntheticData, out_dir: Path) -> list[Path]:
-    """Write processor.csv, ledger.csv and truth.csv to ``out_dir``."""
+    """Write processor.csv, ledger.csv, bank.csv and truth.csv to ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, frame in (
         ("processor", data.processor),
         ("ledger", data.ledger),
+        ("bank", data.bank),
         ("truth", data.truth),
     ):
         path = out_dir / f"{name}.csv"
@@ -304,21 +408,30 @@ def check_against_truth(breaks: pl.DataFrame, truth: pl.DataFrame) -> TruthCheck
     """Score a run against the answer key."""
     from payment_reconciliation.breaks import is_issue  # breaks imports nothing from here
 
-    found = {(r["side"], r["record_id"]): r["cause"] for r in breaks.iter_rows(named=True)}
+    # A payout can have a break on each leg (ledger and bank), so a record can carry two causes.
+    found: dict[tuple[str, str], set[str]] = {}
+    for r in breaks.iter_rows(named=True):
+        found.setdefault((r["side"], r["record_id"]), set()).add(r["cause"])
     auto_matched, mislabelled = [], []
     for t in truth.iter_rows(named=True):
-        cause = found.get((t["side"], t["record_id"]))
-        if cause is None:
+        causes = found.get((t["side"], t["record_id"]), set())
+        if not causes:
             auto_matched.append(t["cause"])
-        elif cause != t["cause"]:
+        elif t["cause"] not in causes:
             mislabelled.append(t["cause"])
     # An issue is planted if it, or the other side of it, is in the answer key with that cause.
-    # (Ids alone are not enough: a payout's cash and its fee total share an id.)
+    # (Ids alone are not enough: a payout's cash and its fee total share an id.) The other side of
+    # a processor record is the bank on the bank leg (kind ``deposit``), the ledger otherwise.
     planted = {(t["side"], t["record_id"], t["cause"]) for t in truth.iter_rows(named=True)}
-    other = {"processor": "ledger", "ledger": "processor"}
+
+    def other_side(issue: dict) -> str:
+        if issue["side"] != "processor":
+            return "processor"
+        return "bank" if issue["kind"] == "deposit" else "ledger"
+
     extra = sum(
         (i["side"], i["record_id"], i["cause"]) not in planted
-        and (other[i["side"]], i["counterpart_id"], i["cause"]) not in planted
+        and (other_side(i), i["counterpart_id"], i["cause"]) not in planted
         for i in breaks.filter(is_issue(breaks)).iter_rows(named=True)
     )
     return TruthCheck(

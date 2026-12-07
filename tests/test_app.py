@@ -13,8 +13,9 @@ def test_app_runs_on_the_sample_and_finds_every_planted_break() -> None:
     _, defs = module.app.run()
 
     headline = defs["card"].headline.row(0, named=True)
-    assert headline["open_issues"] == 21
-    assert defs["audit"].height == 754
+    assert headline["open_issues"] == 30  # both legs: the sample includes a bank statement
+    assert defs["audit"].height == 821
+    assert defs["card"].cash_proof.height == 3
     assert defs["warnings"] == []
 
 
@@ -39,7 +40,7 @@ def test_app_tables_render_when_there_is_nothing_to_clear() -> None:
         read_csv_bytes(LEDGER_TEMPLATE.encode(), "g"),
     )
     card = scorecard(audit_trail(reconcile(files.processor, files.ledger)))
-    for table in (card.by_cause, card.aging, card.summary):
+    for table in (card.by_cause, card.aging, card.summary, card.cash_proof):
         assert module.with_money(table, "USD").height == table.height
 
 

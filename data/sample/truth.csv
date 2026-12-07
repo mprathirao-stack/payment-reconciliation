@@ -2,6 +2,12 @@ cause,side,record_id,reference,amount,note
 amount_mismatch,ledger,JE-000019,ORD-10019,35.52,ledger amount off by +16.13
 amount_mismatch,ledger,JE-000201,ORD-10201,162.63,ledger amount off by -14.97
 amount_mismatch,ledger,JE-000266,ORD-10266,227.24,ledger amount off by +1.13
+deposit_mismatch,bank,BNK-00008,po_0005,3358.77,bank took a 15.00 fee from payout po_0005
+deposit_mismatch,bank,BNK-00014,po_0012,3427.44,bank took a 15.00 fee from payout po_0012
+deposit_mismatch,bank,BNK-00027,po_0023,1441.17,bank took a 25.00 fee from payout po_0023
+deposit_missing,processor,txn_p0010,po_0010,2770.43,payout po_0010 never arrived at the bank
+deposit_missing,processor,txn_p0011,po_0011,2352.61,payout po_0011 never arrived at the bank
+deposit_missing,processor,txn_p0028,po_0028,1595.60,payout po_0028 never arrived at the bank
 duplicate,ledger,JE-000378,ORD-10032,410.67,second entry for JE-000032
 duplicate,ledger,JE-000379,ORD-10013,375.57,second entry for JE-000013
 duplicate,ledger,JE-000380,ORD-10107,267.43,second entry for JE-000107
@@ -20,3 +26,6 @@ timing,ledger,JE-000223,ORD-10223,352.81,booked 9 days after the charge
 unbooked_fee,processor,txn_p0003,po_0003,-164.92,fees of 164.92 for this payout never booked
 unbooked_fee,processor,txn_p0007,po_0007,-53.00,fees of 53.00 for this payout never booked
 unbooked_fee,processor,txn_p0016,po_0016,-83.87,fees of 83.87 for this payout never booked
+unexpected_deposit,bank,BNK-00002,RSV-0001,933.49,reserve release with no payout behind it
+unexpected_deposit,bank,BNK-00013,RSV-0003,743.69,reserve release with no payout behind it
+unexpected_deposit,bank,BNK-00019,RSV-0002,524.29,reserve release with no payout behind it

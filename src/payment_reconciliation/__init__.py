@@ -24,13 +24,19 @@ def engine_versions() -> dict[str, str]:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="payment-reconciliation")
     commands = parser.add_subparsers(dest="command", required=True)
-    gen = commands.add_parser("generate", help="write synthetic processor, ledger and truth CSVs")
+    gen = commands.add_parser(
+        "generate", help="write synthetic processor, ledger, bank and truth CSVs"
+    )
     gen.add_argument("--seed", type=int, default=7)
     gen.add_argument("--charges", type=int, default=300)
     gen.add_argument("--out", type=Path, default=Path("data/sample"))
-    rec = commands.add_parser("reconcile", help="match two CSVs; print the scorecard")
+    rec = commands.add_parser(
+        "reconcile",
+        help="match the processor and ledger CSVs (and a bank CSV); print the scorecard",
+    )
     rec.add_argument("--processor", type=Path, default=Path("data/sample/processor.csv"))
     rec.add_argument("--ledger", type=Path, default=Path("data/sample/ledger.csv"))
+    rec.add_argument("--bank", type=Path, help="bank statement CSV, for the three-way match")
     rec.add_argument("--days", type=int, default=3, help="date window in days")
     rec.add_argument("--cents", type=int, default=1, help="amount tolerance in cents")
     rec.add_argument("--audit", type=Path, help="also write the audit trail to this CSV")
@@ -53,12 +59,13 @@ def _reconcile(args: argparse.Namespace) -> None:
         files = prepare(
             read_csv_bytes(args.processor.read_bytes(), args.processor.name),
             read_csv_bytes(args.ledger.read_bytes(), args.ledger.name),
+            read_csv_bytes(args.bank.read_bytes(), args.bank.name) if args.bank else None,
         )
     except (InputError, OSError) as error:
         sys.exit(f"Can't reconcile: {error}")
     for warning in files.warnings:
         print(f"Warning: {warning}")
-    result = reconcile(files.processor, files.ledger, Settings(args.days, args.cents))
+    result = reconcile(files.processor, files.ledger, Settings(args.days, args.cents), files.bank)
     audit = audit_trail(result)
     card = scorecard(audit)
     head = card.headline.row(0, named=True)
@@ -69,7 +76,7 @@ def _reconcile(args: argparse.Namespace) -> None:
         f"{money}; oldest {head['oldest_issue_days']} days\n"
     )
     with pl.Config(tbl_hide_dataframe_shape=True, tbl_hide_column_data_types=True):
-        print(card.summary, card.by_cause, card.aging, sep="\n\n")
+        print(card.summary, card.by_cause, card.aging, card.cash_proof, sep="\n\n")
     if args.audit:
         audit.write_csv(args.audit)
         print(f"\nAudit trail: {args.audit} ({audit.height} rows)")

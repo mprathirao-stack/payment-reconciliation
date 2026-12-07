@@ -7,7 +7,7 @@ from payment_reconciliation.audit import AUDIT_COLUMNS, audit_trail
 from payment_reconciliation.matching import Settings
 from payment_reconciliation.reconcile import Reconciliation, reconcile
 from payment_reconciliation.scorecard import scorecard
-from payment_reconciliation.synthetic import BREAK_CAUSES, SyntheticData, generate
+from payment_reconciliation.synthetic import BREAK_CAUSES, LEDGER_CAUSES, SyntheticData, generate
 
 RUN_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
@@ -63,17 +63,17 @@ def test_summary_ties_out(audit: pl.DataFrame) -> None:
         assert row["matched"] + row["breaks"] == row["records"]
         assert row["matched_cents"] + row["unreconciled_cents"] == row["total_cents"]
         side = audit.filter(pl.col("side") == row["side"])
-        assert row["records"] == side.height
+        assert row["records"] == side.filter(pl.col("outcome") != "excluded").height
         assert row["total_cents"] == side["amount_cents"].abs().sum()
 
 
 def test_each_planted_break_is_one_issue(data: SyntheticData, audit: pl.DataFrame) -> None:
     card = scorecard(audit)
     assert dict(card.by_cause.select("cause", "issues").iter_rows()) == dict.fromkeys(
-        BREAK_CAUSES, 3
+        LEDGER_CAUSES, 3
     )
     headline = card.headline.row(0, named=True)
-    assert headline["open_issues"] == data.truth.height
+    assert headline["open_issues"] == 3 * len(LEDGER_CAUSES)
     assert headline["open_issue_cents"] == card.by_cause["value_cents"].sum()
 
 
@@ -121,6 +121,93 @@ def test_aging_by_hand() -> None:
     ]
     assert card.headline["oldest_issue_days"][0] == 40
     assert card.headline["match_rate_pct"][0] == 0.0
+
+
+@pytest.fixture(scope="module")
+def three_way(data: SyntheticData) -> Reconciliation:
+    return reconcile(data.processor, data.ledger, bank_statement=data.bank)
+
+
+def test_with_a_bank_every_record_has_one_audit_row_per_leg(
+    data: SyntheticData, three_way: Reconciliation
+) -> None:
+    audit = audit_trail(three_way, run_at=RUN_AT)
+    assert three_way.bank is not None
+    expected = keys(three_way.processor) + keys(three_way.bank.payouts)
+    assert keys(audit.filter(pl.col("side") == "processor")) == sorted(expected)
+    # Every bank line has a row: matched, a break, or set aside as other activity.
+    assert sorted(audit.filter(pl.col("side") == "bank")["record_id"]) == sorted(
+        data.bank["line_id"]
+    )
+    excluded = audit.filter(pl.col("outcome") == "excluded")
+    assert excluded.height == 5
+    assert excluded["reason"].null_count() == 0
+    assert not excluded["primary_break"].any()
+
+
+def test_with_a_bank_each_planted_break_is_one_issue(
+    data: SyntheticData, three_way: Reconciliation
+) -> None:
+    card = scorecard(audit_trail(three_way, run_at=RUN_AT))
+    assert dict(card.by_cause.select("cause", "issues").iter_rows()) == dict.fromkeys(
+        BREAK_CAUSES, 3
+    )
+    assert card.headline["open_issues"][0] == 30
+
+
+def test_set_aside_lines_are_left_out_of_match_rates(three_way: Reconciliation) -> None:
+    summary = scorecard(audit_trail(three_way, run_at=RUN_AT)).summary
+    bank = summary.filter(pl.col("side") == "bank").row(0, named=True)
+    assert bank["set_aside"] == 5
+    assert bank["matched"] + bank["breaks"] == bank["records"]
+
+
+def test_cash_proof_ties_out_to_the_planted_bank_breaks(
+    data: SyntheticData, three_way: Reconciliation
+) -> None:
+    proof = scorecard(audit_trail(three_way, run_at=RUN_AT)).cash_proof
+    rows = {r["source"]: r for r in proof.iter_rows(named=True)}
+    assert rows["Ledger cash"]["vs_payouts_cents"] == 0  # no planted break touches ledger cash
+    # Deposits are short by the payouts that never arrived and the bank's fees, and over by the
+    # deposits no payout explains.
+    truth = {
+        cause: data.truth.filter(pl.col("cause") == cause)
+        for cause in ("deposit_missing", "deposit_mismatch", "unexpected_deposit")
+    }
+    bank_lines = data.bank.filter(
+        pl.col("line_id").is_in(truth["deposit_mismatch"]["record_id"].to_list())
+    )
+    paid = float(truth["deposit_mismatch"]["amount"].sum())
+    fees = round((paid - float(bank_lines["amount"].sum())) * 100)
+    expected = (
+        -round(float(truth["deposit_missing"]["amount"].sum()) * 100)
+        - fees
+        + round(float(truth["unexpected_deposit"]["amount"].sum()) * 100)
+    )
+    assert rows["Bank deposits"]["vs_payouts_cents"] == expected
+
+
+def test_without_a_bank_the_cash_proof_has_no_bank_row(audit: pl.DataFrame) -> None:
+    proof = scorecard(audit).cash_proof
+    assert proof["source"].to_list() == ["Processor payouts", "Ledger cash"]
+
+
+def test_cli_reconcile_with_a_bank_finds_all_thirty(tmp_path, capsys) -> None:
+    from payment_reconciliation import main
+    from payment_reconciliation.synthetic import write
+
+    write(generate(seed=7), tmp_path)
+    main(
+        [
+            "reconcile",
+            "--processor", str(tmp_path / "processor.csv"),
+            "--ledger", str(tmp_path / "ledger.csv"),
+            "--bank", str(tmp_path / "bank.csv"),
+        ]
+    )  # fmt: skip
+    printed = capsys.readouterr().out
+    assert "30 open issues" in printed
+    assert "Bank deposits" in printed
 
 
 def test_cli_reconcile_prints_headline_and_writes_audit(tmp_path, capsys) -> None:

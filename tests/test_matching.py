@@ -10,7 +10,7 @@ from payment_reconciliation.matching import (
     match,
     processor_items,
 )
-from payment_reconciliation.synthetic import generate
+from payment_reconciliation.synthetic import LEDGER_CAUSES, generate
 
 DAY = date(2026, 11, 10)
 
@@ -172,7 +172,7 @@ def test_dates_given_as_text_are_parsed() -> None:
 def test_generated_month_matches_everything_except_planted_breaks() -> None:
     data = generate(seed=7)
     result = match(processor_items(data.processor), ledger_items(data.ledger))
-    truth = data.truth
+    truth = data.truth.filter(pl.col("cause").is_in(list(LEDGER_CAUSES)))  # the ledger leg
 
     planted_ledger = set(truth.filter(pl.col("side") == "ledger")["record_id"])
     planted_processor = set(truth.filter(pl.col("side") == "processor")["record_id"])

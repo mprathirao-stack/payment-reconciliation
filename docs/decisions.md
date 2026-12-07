@@ -81,3 +81,27 @@ looks there), or after three minutes so an error from the app is never hidden. T
 wait itself is unchanged. Dropping DuckDB and pyarrow for Polars' own SQL would save about 23 MB,
 but DuckDB is part of what the project shows, so it stays. The screen is inserted by the build
 script, which fails if marimo's page layout changes and the screen can't be added.
+
+**D12. The bank statement is a third leg, beside the first two, not a rewrite.** v2 follows every
+payout to the bank: processor payout → ledger cash (v1) and processor payout → bank deposit (new,
+`bank.py`). The ledger engine and its tests did not change; the bank leg reuses its one-to-one
+picker and its settings. Choices, with their trade-offs:
+- *Optional.* Without a bank file the run is the two-way match, exactly as before. With one, the
+  scorecard adds a **cash proof**: payouts, ledger cash and bank deposits side by side, each
+  compared with the payouts, so a difference points at a leg.
+- *Scope by name.* A bank account also pays rent and payroll. Only lines whose description names
+  the processor are matched; the rest are set aside with a reason in the audit trail and left out
+  of match rates, never flagged. Trade-off: a deposit described without the processor's name is
+  set aside too; the upload check warns when no line names it at all.
+- *Two passes.* Banks often cut the payout id from the description (a fifth of the sample's
+  deposits have none). Deposits naming a payout match by that id; the others by amount within the
+  date window. Trade-off: two payouts of the same amount a day apart could swap partners in the
+  second pass; the closest date wins, and both would still tie out in total.
+- *Three new planted causes,* three of each: a payout that never arrived (*deposit missing*), a
+  deposit short by a bank fee (*deposit amount differs*), a deposit no payout explains
+  (*unexpected deposit*, the sample's reserve releases). The sample has 30 planted mistakes, and
+  the bank statement is generated after the rest, so every v1 number stayed the same. A short
+  deposit is valued at the payout amount, like every other two-sided break (D8's rule), which is
+  why the value of open issues rises more than the bank fees themselves.
+- *A record can carry a cause on each leg* (a payout booked late in the ledger and missing at the
+  bank), so the answer-key check now allows more than one cause per record.

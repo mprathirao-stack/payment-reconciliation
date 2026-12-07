@@ -5,7 +5,7 @@ import pytest
 
 from payment_reconciliation.matching import Settings
 from payment_reconciliation.reconcile import reconcile
-from payment_reconciliation.synthetic import BREAK_CAUSES, generate
+from payment_reconciliation.synthetic import LEDGER_CAUSES, generate
 
 DAY = date(2026, 11, 10)
 
@@ -24,6 +24,11 @@ def ledger(*rows: dict) -> pl.DataFrame:
     ).drop("day", strict=False)
 
 
+def ledger_leg(truth: pl.DataFrame) -> pl.DataFrame:
+    """The planted breaks a processor ↔ ledger run can see (no bank statement given)."""
+    return truth.filter(pl.col("cause").is_in(list(LEDGER_CAUSES)))
+
+
 def causes(p: pl.DataFrame, g: pl.DataFrame) -> list[tuple[str, str, str]]:
     breaks = reconcile(p, g).breaks.sort("side", "record_id")
     return list(breaks.select("side", "record_id", "cause").iter_rows())
@@ -33,17 +38,18 @@ def causes(p: pl.DataFrame, g: pl.DataFrame) -> list[tuple[str, str, str]]:
 def test_every_planted_break_is_found_with_its_cause(seed: int) -> None:
     data = generate(seed=seed)
     breaks = reconcile(data.processor, data.ledger).breaks
+    truth = ledger_leg(data.truth)
 
     found = {(r["side"], r["record_id"]): r["cause"] for r in breaks.iter_rows(named=True)}
-    for t in data.truth.iter_rows(named=True):
+    for t in truth.iter_rows(named=True):
         assert found.get((t["side"], t["record_id"])) == t["cause"], t
 
     # Nothing else is flagged, except the other side of a planted break.
-    planted = set(data.truth["record_id"])
+    planted = set(truth["record_id"])
     for b in breaks.iter_rows(named=True):
         assert b["record_id"] in planted or b["counterpart_id"] in planted, b
 
-    assert set(breaks["cause"]) == set(BREAK_CAUSES)
+    assert set(breaks["cause"]) == set(LEDGER_CAUSES)
 
 
 def test_timing_break_pairs_both_sides() -> None:
@@ -191,7 +197,7 @@ def test_every_planted_break_is_found_with_a_zero_day_window() -> None:
     data = generate(seed=7)
     breaks = reconcile(data.processor, data.ledger, Settings(date_window_days=0)).breaks
     found = {(r["side"], r["record_id"]): r["cause"] for r in breaks.iter_rows(named=True)}
-    for t in data.truth.iter_rows(named=True):
+    for t in ledger_leg(data.truth).iter_rows(named=True):
         assert found.get((t["side"], t["record_id"])) == t["cause"], t
 
 

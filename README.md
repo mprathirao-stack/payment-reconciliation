@@ -4,22 +4,25 @@
 ![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Matches a payment processor's export against the general ledger, explains every break with a
-likely cause, and keeps an audit trail of every decision. Built for finance operations, payments
+Matches a payment processor's export against the general ledger and the bank statement (a
+three-way match), explains every break with a likely cause, and keeps an audit trail of every
+decision. Built for finance operations, payments
 and accounting teams who reconcile card activity at month-end close.
 
-![The app on the synthetic sample month: 96.0% of records matched, 21 open issues, all 21 planted mistakes found, and the button to download the breaks as a work list](docs/img/app.png)
+![The app on the synthetic sample month: 94.9% of records matched, 30 open issues, all 30 planted mistakes found, and the button to download the breaks as a work list](docs/img/app.png)
 
 **Try it live at [recon.mprathi.com](https://recon.mprathi.com)**, or run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
 static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
-never leave the page. To try your own data, download the two CSV templates from the app's upload
-panel; every upload is checked first, and problems are listed with their line numbers.
+never leave the page. To try your own data, download the CSV templates from the app's upload
+panel (the bank statement is optional); every upload is checked first, and problems are listed with their line numbers.
 
 ## Why I built this
 
 The processor (Stripe, Adyen and the like) and the general ledger never line up one to one.
 Payouts land days after the sale, fees are netted out of deposits and booked as one lump per
-payout, refunds cross periods, and some entries are duplicated, mistyped or never booked. Every
+payout, refunds cross periods, and some entries are duplicated, mistyped or never booked. Then the
+cash has to actually reach the bank: deposits arrive late, short by a bank fee, without the payout
+id, or not at all. Every
 unexplained difference slows the close, and auditors want to see how each item was cleared.
 
 This project is the core of that workflow: match what can be matched automatically, explain what
@@ -33,6 +36,7 @@ logic, data quality, controls, and audit traceability.
 |---|---|---|
 | **Rules in ordered passes, not ML** (exact → tolerant → fee rollup) | Every match has to be defensible to an auditor; "the model scored it 0.93" isn't. | Fuzzy cases a model might catch become breaks for a person to clear: the safe failure. |
 | **Tolerances are settings** (date window, amount tolerance) | Businesses differ, and the trade-off should be visible, not buried in code. | Loose settings auto-match real mistakes; the app shows this live: at a 10-day window, the sample's three bookings made 8 to 9 days late get "matched" and stop being flagged. |
+| **The bank as a third leg, optional** (payout → ledger cash, payout → bank deposit) | Proves the cash arrived, not just that it was booked; deposits match by payout id, or by amount when the bank dropped the id. | Lines that don't name the processor (rent, payroll) are set aside rather than matched, so a deposit described some other way is set aside too. |
 | **Synthetic data with planted breaks** | Real payment data is confidential. Planting known mistakes means tests can measure detection exactly. | Real data is messier, so the app also accepts your own CSVs. |
 | **Polars for matching, SQL (DuckDB) for the scorecard** | Polars keeps the matching logic readable; controls are written as SQL because that's how finance-data teams express them. | Two libraries instead of one. |
 | **Runs in the browser** (marimo exported to WebAssembly) | A free, zero-maintenance demo, and uploaded files stay on the visitor's machine. | The browser runs older Polars/DuckDB, so CI tests every change on both sets of versions. |
@@ -42,14 +46,21 @@ The full log, including the browser-specific bugs found and worked around, is in
 
 ## Results (synthetic data)
 
-- **Every planted break found with the right cause:** 84 of 84 across four generated months
-  (21 per month, 3 of each of 7 kinds), with no false alarms. Checked by a test on every commit.
-- **On the sample month:** 362 of 377 records on each side matched (**96.0%**): 227 exact,
-  107 within tolerance, 28 payout fee totals rolled up. **21 open issues worth $5,067.76** remain,
-  each with an explanation such as *"Ledger booked EUR 105.99; the processor settled USD 114.47."*
-- **Audit trail:** one row for each of the 754 records, with the rule or cause, the counterpart,
-  the reason and the settings used. The scorecard ties out to the cent on both sides.
-- **Quality:** 85 automated tests; lint, format and type checks; CI runs them on the current
+- **Every planted break found with the right cause:** 120 of 120 across four generated months
+  (30 per month, 3 of each of 10 kinds, on all three sources), with no false alarms. Checked by
+  a test on every commit.
+- **On the sample month:** 362 of 377 records matched between processor and ledger (227 exact,
+  107 within tolerance, 28 payout fee totals rolled up), and 25 of 31 payouts matched to a bank
+  deposit (15 by payout id, 10 by amount where the bank dropped the id). **94.9%** of all records
+  matched; **30 open issues** remain, each with an explanation such as *"The bank received
+  USD 3,343.77 for payout po_0005 of USD 3,358.77: -15.00."*
+- **Cash proof:** payouts $69,920.95, ledger cash $69,920.95, bank deposits $65,348.78. The
+  $4,572.17 gap is exactly the planted bank breaks (missing payouts and bank fees, less the
+  unexpected deposits).
+- **Audit trail:** one row for each of the 821 records and statement lines, with the rule or
+  cause, the counterpart, the reason and the settings used; 5 non-card bank lines are set aside
+  with a reason. The scorecard ties out to the cent on every side.
+- **Quality:** 135 automated tests; lint, format and type checks; CI runs them on the current
   library versions and on the versions the browser demo uses.
 
 All numbers come from made-up data. They show the engine works, not how a real company's books look.
@@ -60,7 +71,7 @@ Needs [uv](https://docs.astral.sh/uv/). It installs the right Python and everyth
 
 ```bash
 git clone https://github.com/mprathirao-stack/payment-reconciliation && cd payment-reconciliation
-uv run payment-reconciliation reconcile --audit audit.csv   # scorecard in the terminal + audit trail
+uv run payment-reconciliation reconcile --bank data/sample/bank.csv --audit audit.csv  # scorecard + audit trail
 uv run marimo run notebooks/app.py                         # the app, in your browser
 ```
 
@@ -83,8 +94,12 @@ flowchart LR
     P[Processor export<br/>charges, refunds, payouts] --> N[Normalize both sides<br/>+ sum fees per payout]
     L[Ledger extract<br/>sales, refunds, fees, cash] --> N
     N --> M[Match one to one<br/>exact → tolerant → fee rollup]
+    K[Bank statement<br/>optional] --> D[Payouts ↔ deposits<br/>by payout id → by amount]
+    N --> D
     M --> B[Explain leftovers<br/>likely cause per break]
+    D --> B
     M --> A[Audit trail<br/>one row per record]
+    D --> A
     B --> A
     A --> S[Scorecard in SQL<br/>match rate, issues by cause and age]
 ```
@@ -99,8 +114,14 @@ flowchart LR
 3. **Explain what's left.** Each leftover gets a likely cause: timing, FX, amount mismatch,
    duplicate, missing in the ledger, missing at the processor, or unbooked fee. A two-sided
    break (say, booked late) flags both records and links them, but counts as one issue.
-4. **Keep the evidence and report.** The audit trail records every decision. The scorecard is
-   four SQL queries over it: headline, per-side tie-out, issues by cause, and issue ageing.
+4. **Follow the cash to the bank** (when a bank statement is given). Lines naming the
+   processor are its deposits; the rest (rent, payroll) are set aside. A deposit naming its
+   payout id matches by that id; one whose id the bank cut off matches on amount within the
+   date window. Leftovers become *deposit missing*, *deposit amount differs*, *unexpected
+   deposit* or *timing*.
+5. **Keep the evidence and report.** The audit trail records every decision. The scorecard is
+   five SQL queries over it: headline, per-side tie-out, issues by cause, issue ageing, and a
+   cash proof (payouts vs ledger cash vs bank deposits).
    The breaks also download as a **work list**: one row per issue, largest first, with blank
    owner, status and resolution columns, so a team can share out and clear the breaks today.
 
@@ -111,6 +132,7 @@ flowchart LR
 | [`synthetic.py`](src/payment_reconciliation/synthetic.py) | Seeded month of processor and ledger data, then plants known breaks and records them in `truth.csv` |
 | [`matching.py`](src/payment_reconciliation/matching.py) | Normalizes both sides; the three matching rules |
 | [`breaks.py`](src/payment_reconciliation/breaks.py) | Gives each leftover a cause and an explanation |
+| [`bank.py`](src/payment_reconciliation/bank.py) | The bank leg: payouts against bank deposits, and a cause for each leftover |
 | [`audit.py`](src/payment_reconciliation/audit.py) | The audit trail |
 | [`scorecard.py`](src/payment_reconciliation/scorecard.py) | The controls scorecard, in SQL |
 | [`inputs.py`](src/payment_reconciliation/inputs.py) | Reads uploaded CSVs as text, cleans them, and lists every value it can't read, by line; the CSV templates |
@@ -118,9 +140,9 @@ flowchart LR
 
 ### Data model
 
-| Processor export | Ledger extract |
-|---|---|
-| `txn_id`, `type` (charge, refund, payout), `created_on`, `amount`, `fee`, `net`, `currency`, `reference` (order or payout id), `payout_id` | `entry_id`, `posted_on`, `kind` (sale, refund, fee, cash), `amount`, `currency`, `reference`, `memo` |
+| Processor export | Ledger extract | Bank statement (optional) |
+|---|---|---|
+| `txn_id`, `type` (charge, refund, payout), `created_on`, `amount`, `fee`, `net`, `currency`, `reference` (order or payout id), `payout_id` | `entry_id`, `posted_on`, `kind` (sale, refund, fee, cash), `amount`, `currency`, `reference`, `memo` | `line_id`, `posted_on`, `amount` (deposits positive), `currency`, `description` |
 
 Amounts are signed the same way on both sides: money into the processor balance is positive,
 money out (refunds, fees, payouts) negative; the app warns when most money-out rows are positive
@@ -133,7 +155,6 @@ and thousands commas.
 
 ## What's next
 
-- Three-way match: add the bank statement as a third source.
 - Multi-currency with daily FX rates, so FX breaks can be explained down to the rate used.
 - A break workflow in the app: assign, comment, clear with a reason, and sign off (for now the
   downloadable work list carries owner, status and resolution columns).

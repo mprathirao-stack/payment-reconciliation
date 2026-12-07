@@ -26,7 +26,7 @@ import polars as pl
 from payment_reconciliation.matching import Settings
 
 # Causes where both sides are flagged and point at each other. Each counts as one issue.
-PAIRED_CAUSES = frozenset({"timing", "fx", "amount_mismatch"})
+PAIRED_CAUSES = frozenset({"timing", "fx", "amount_mismatch", "deposit_mismatch"})
 
 CAUSE_LABELS = {
     "timing": "Timing",
@@ -36,6 +36,10 @@ CAUSE_LABELS = {
     "missing_in_ledger": "Missing in ledger",
     "missing_at_processor": "Missing at processor",
     "unbooked_fee": "Unbooked fee",
+    # The bank leg (see bank.py).
+    "deposit_missing": "Deposit missing",
+    "deposit_mismatch": "Deposit amount differs",
+    "unexpected_deposit": "Unexpected deposit",
 }
 
 WORK_LIST_COLUMNS = (
