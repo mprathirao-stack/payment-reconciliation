@@ -19,6 +19,7 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] Money labelled in the data's currency; four tabs that fit a phone screen
 - [x] Fixes: the app now draws a run with nothing to clear; a copy of an unmatched entry is a
       duplicate, not "missing"; timestamps and leading-zero ids in uploads
+- [x] A loading screen that says what is happening during the first-visit download (D11)
 - [x] Its own look (D10): receipt mascot, forest green on ledger paper, serif headings, footer,
       new link-preview card
 
