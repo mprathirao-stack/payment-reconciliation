@@ -155,9 +155,12 @@ and thousands commas.
 
 ## What's next
 
+The full plan is in [`docs/roadmap.md`](docs/roadmap.md).
+
 - Multi-currency with daily FX rates, so FX breaks can be explained down to the rate used.
 - A break workflow in the app: assign, comment, clear with a reason, and sign off (for now the
   downloadable work list carries owner, status and resolution columns).
+- Carry open breaks from one run to the next and report how long each has stayed open.
 - Suggested matches from a model, shown next to the rules but never applied automatically.
 
 ## What I'd do differently
