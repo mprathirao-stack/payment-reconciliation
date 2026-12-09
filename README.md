@@ -9,7 +9,7 @@ three-way match), explains every break with a likely cause, and keeps an audit t
 decision. Built for finance operations, payments
 and accounting teams who reconcile card activity at month-end close.
 
-![The app on the synthetic sample month: 94.9% of records matched, 30 open issues, all 30 planted mistakes found, and the button to download the breaks as a work list](docs/img/app.png)
+![The app on the synthetic sample month: 94.9% of records matched, 30 open issues, all 30 planted mistakes found, and the buttons to download the work list and the close pack for sign-off](docs/img/app.png)
 
 **Try it live at [recon.mprathi.com](https://recon.mprathi.com)**, or run it locally in 60 seconds with the commands [below](#run-it-in-60-seconds). The
 static build (`scripts/build-site.sh`) runs entirely in the browser, with no server: uploaded files
@@ -39,6 +39,8 @@ logic, data quality, controls, and audit traceability.
 | **The bank as a third leg, optional** (payout → ledger cash, payout → bank deposit) | Proves the cash arrived, not just that it was booked; deposits match by payout id, or by amount when the bank dropped the id. | Lines that don't name the processor (rent, payroll) are set aside rather than matched, so a deposit described some other way is set aside too. |
 | **Synthetic data with planted breaks** | Real payment data is confidential. Planting known mistakes means tests can measure detection exactly. | Real data is messier, so the app also accepts your own CSVs. |
 | **Polars for matching, SQL (DuckDB) for the scorecard** | Polars keeps the matching logic readable; controls are written as SQL because that's how finance-data teams express them. | Two libraries instead of one. |
+| **Open breaks carry over between runs** (keyed on side, kind and record id) | A break open since last close is the same piece of work: it keeps its first-flagged date, owner and notes, and the report says how long it has been open and what cleared since. | The history lives in the work list file the team hands back, not a database, so it is only as complete as the file they keep. |
+| **A close pack in Markdown, with file fingerprints** | One file a reviewer can read and sign: the scorecard, every open issue, and a SHA-256 of each input so anyone can check later that the evidence matches the data. | Markdown, not a styled PDF: it pastes into a ticket and diffs cleanly; print it for a binder. |
 | **Runs in the browser** (marimo exported to WebAssembly) | A free, zero-maintenance demo, and uploaded files stay on the visitor's machine. | The browser runs older Polars/DuckDB, so CI tests every change on both sets of versions. |
 
 The full log, including the browser-specific bugs found and worked around, is in
@@ -60,7 +62,10 @@ The full log, including the browser-specific bugs found and worked around, is in
 - **Audit trail:** one row for each of the 821 records and statement lines, with the rule or
   cause, the counterpart, the reason and the settings used; 5 non-card bank lines are set aside
   with a reason. The scorecard ties out to the cent on every side.
-- **Quality:** 135 automated tests; lint, format and type checks; CI runs them on the current
+- **Compared with a run two weeks earlier** (the same sample month as it stood on Nov 24):
+  26 issues still open, now 14 days old with their owners kept, 4 new, and 4 cleared because the
+  late records arrived.
+- **Quality:** 149 automated tests; lint, format and type checks; CI runs them on the current
   library versions and on the versions the browser demo uses.
 
 All numbers come from made-up data. They show the engine works, not how a real company's books look.
@@ -72,6 +77,8 @@ Needs [uv](https://docs.astral.sh/uv/). It installs the right Python and everyth
 ```bash
 git clone https://github.com/mprathirao-stack/payment-reconciliation && cd payment-reconciliation
 uv run payment-reconciliation reconcile --bank data/sample/bank.csv --audit audit.csv  # scorecard + audit trail
+uv run payment-reconciliation reconcile --bank data/sample/bank.csv \
+  --work-list breaks.csv --pack close-pack.md      # work list + close pack for sign-off
 uv run marimo run notebooks/app.py                         # the app, in your browser
 ```
 
@@ -124,6 +131,14 @@ flowchart LR
    cash proof (payouts vs ledger cash vs bank deposits).
    The breaks also download as a **work list**: one row per issue, largest first, with blank
    owner, status and resolution columns, so a team can share out and clear the breaks today.
+6. **Carry the work forward.** Give the next run last run's work list (`--previous`, or upload
+   it in the app) and every issue still open keeps its first-flagged date, owner, status and
+   notes, with how many days and runs it has been open; issues no longer open are listed as
+   cleared. The sample compares itself with the same month two weeks earlier.
+7. **Hand over a close pack.** One Markdown file for sign-off: the summary, each input file's
+   row count and SHA-256, the settings, the cash proof, issues by cause and age, every open
+   issue with its age and owner, what cleared since the last run, and lines for the preparer
+   and reviewer to sign.
 
 ### Code map
 
@@ -135,6 +150,8 @@ flowchart LR
 | [`bank.py`](src/payment_reconciliation/bank.py) | The bank leg: payouts against bank deposits, and a cause for each leftover |
 | [`audit.py`](src/payment_reconciliation/audit.py) | The audit trail |
 | [`scorecard.py`](src/payment_reconciliation/scorecard.py) | The controls scorecard, in SQL |
+| [`carryover.py`](src/payment_reconciliation/carryover.py) | Carries open issues and the team's notes from last run's work list; what cleared since |
+| [`evidence.py`](src/payment_reconciliation/evidence.py) | The close pack: one Markdown file for review and sign-off, with input fingerprints |
 | [`inputs.py`](src/payment_reconciliation/inputs.py) | Reads uploaded CSVs as text, cleans them, and lists every value it can't read, by line; the CSV templates |
 | [`notebooks/app.py`](notebooks/app.py) | The marimo app |
 
@@ -160,7 +177,6 @@ The full plan is in [`docs/roadmap.md`](docs/roadmap.md).
 - Multi-currency with daily FX rates, so FX breaks can be explained down to the rate used.
 - A break workflow in the app: assign, comment, clear with a reason, and sign off (for now the
   downloadable work list carries owner, status and resolution columns).
-- Carry open breaks from one run to the next and report how long each has stayed open.
 - Suggested matches from a model, shown next to the rules but never applied automatically.
 
 ## What I'd do differently

@@ -32,9 +32,13 @@ Progress is tracked on GitHub: [milestones](https://github.com/mprathirao-stack/
 - [x] Optional bank CSV upload with its own checks and template
 - [ ] Matching across currencies with daily FX rates; explain FX breaks down to the rate used
 
+## v2.1: close support (December 2026)
+- [x] Carry open breaks from one run to the next, with their owner and notes, and report how
+      long each has stayed open and what cleared since (D13)
+- [x] Close pack: one Markdown file for review and sign-off, with input fingerprints (D14)
+
 ## v3: from report to workflow
 - Assign, comment on and clear breaks with a reason; sign-off by a reviewer
-- Carry open breaks from one run to the next and report how long each stays open
 - Suggested matches from a model, shown next to the rules, never applied automatically
 
 ## Success measures
