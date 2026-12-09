@@ -18,11 +18,15 @@ __generated_with = "0.26.0"
 app = marimo.App(width="medium", app_title="Payment Reconciliation", css_file="theme.css")
 
 with app.setup:
+    from datetime import datetime
+
     import marimo as mo
     import polars as pl
 
     from payment_reconciliation.audit import audit_trail
     from payment_reconciliation.breaks import CAUSE_LABELS, work_list
+    from payment_reconciliation.carryover import carry_over, read_previous, sample_last_run
+    from payment_reconciliation.evidence import close_pack, fingerprint
     from payment_reconciliation.inputs import (
         BANK_TEMPLATE,
         LEDGER_TEMPLATE,
@@ -88,11 +92,33 @@ def _():
     processor_file = mo.ui.file(filetypes=[".csv"], label="Processor export (CSV)")
     ledger_file = mo.ui.file(filetypes=[".csv"], label="Ledger extract (CSV)")
     bank_file = mo.ui.file(filetypes=[".csv"], label="Bank statement (CSV, optional)")
-    return bank_file, ledger_file, processor_file, seed, source, tolerance, window
+    previous_file = mo.ui.file(filetypes=[".csv"], label="Last run's work list (CSV, optional)")
+    compare = mo.ui.checkbox(value=True, label="Compare with the run two weeks earlier")
+    return (
+        bank_file,
+        compare,
+        ledger_file,
+        previous_file,
+        processor_file,
+        seed,
+        source,
+        tolerance,
+        window,
+    )
 
 
 @app.cell
-def _(bank_file, ledger_file, processor_file, seed, source, tolerance, window):
+def _(
+    bank_file,
+    compare,
+    ledger_file,
+    previous_file,
+    processor_file,
+    seed,
+    source,
+    tolerance,
+    window,
+):
     _upload_help = mo.md(
         "<small>CSVs with a header row. Processor: `txn_id, type (charge/refund/payout), "
         "created_on, amount, currency, reference`, plus `fee` and `payout_id` to match fees. "
@@ -128,12 +154,18 @@ def _(bank_file, ledger_file, processor_file, seed, source, tolerance, window):
         wrap=True,
     )
     _inputs = (
-        [seed]
+        [mo.hstack([seed, compare], justify="start", gap=2, wrap=True)]
         if source.value.startswith("Sample")
         else [
             mo.hstack([processor_file, ledger_file, bank_file], justify="start", wrap=True),
             _upload_help,
             _templates,
+            previous_file,
+            mo.md(
+                "<small>Add last run's work list (the CSV this page downloads, with your "
+                "owners and notes filled in) to carry open issues forward and see what has "
+                "cleared since.</small>"
+            ),
         ]
     )
     mo.vstack(
@@ -150,7 +182,8 @@ def _(bank_file, ledger_file, processor_file, seed, source, tolerance, window):
 
 
 @app.cell
-def _(bank_file, ledger_file, processor_file, seed, source):
+def _(bank_file, ledger_file, previous_file, processor_file, seed, source):
+    previous = None
     if source.value.startswith("Sample"):
         sample = generate(seed=int(seed.value))
         processor, ledger, bank = sample.processor, sample.ledger, sample.bank
@@ -173,6 +206,8 @@ def _(bank_file, ledger_file, processor_file, seed, source):
                 read_csv_bytes(ledger_file.contents(), ledger_file.name()),
                 read_csv_bytes(bank_file.contents(), bank_file.name()) if bank_file.value else None,
             )
+            if previous_file.value:
+                previous = read_previous(previous_file.contents(), previous_file.name())
         except InputError as error:
             mo.stop(True, mo.callout(mo.md(str(error)), kind="danger"))
         processor, ledger, bank, warnings = (
@@ -182,16 +217,32 @@ def _(bank_file, ledger_file, processor_file, seed, source):
             _files.warnings,
         )
         truth = None
-    return bank, ledger, processor, truth, warnings
+    return bank, ledger, previous, processor, truth, warnings
 
 
 @app.cell
-def _(bank, ledger, processor, tolerance, window):
-    rec = reconcile(processor, ledger, Settings(int(window.value), int(tolerance.value)), bank)
+def _(bank, compare, ledger, previous, processor, source, tolerance, window):
+    settings = Settings(int(window.value), int(tolerance.value))
+    rec = reconcile(processor, ledger, settings, bank)
     audit = audit_trail(rec)
     card = scorecard(audit)
     currency = run_currency(processor["currency"])
-    return audit, card, currency, rec
+    # Last run: for the sample, the same month two weeks earlier; for uploads, the work list given.
+    last_run = previous
+    if source.value.startswith("Sample") and compare.value:
+        last_run, _ = sample_last_run(processor, ledger, bank, card.as_of, settings)
+    carry = carry_over(work_list(rec.breaks), last_run, card.as_of)
+    _files = [("processor.csv", processor), ("ledger.csv", ledger), ("bank.csv", bank)]
+    pack = close_pack(
+        card,
+        carry.work_list,
+        settings,
+        [fingerprint(name, frame) for name, frame in _files if frame is not None],
+        currency,
+        datetime.fromisoformat(audit["run_at"][0]),
+        carry.cleared if last_run is not None else None,
+    )
+    return audit, card, carry, currency, last_run, pack, rec
 
 
 @app.cell
@@ -252,23 +303,43 @@ def _(rec, truth):
 
 
 @app.cell
-def _(audit, bank, card, currency, ledger, processor, rec):
-    # Each break keeps its own currency: an FX break's ledger side is in the booked currency.
-    _breaks = with_money(
-        rec.breaks.select(
-            "cause",
-            (pl.col("amount_cents") / 100).round(2).alias("amount"),
-            "currency",
-            "explanation",
-            "side",
-            "record_id",
-            "reference",
-            "date",
-            "counterpart_id",
-            "kind",
-        ),
-        currency,
+def _(audit, bank, card, carry, currency, last_run, ledger, pack, processor, rec):
+    # One row per open issue, largest first, with how long it has been open and who owns it.
+    # Each keeps its own currency: an FX break's ledger side is in the booked currency.
+    _breaks = carry.work_list.select(
+        "cause",
+        "amount",
+        "currency",
+        "explanation",
+        "days_open",
+        "runs_open",
+        "owner",
+        "status",
+        "record_id",
+        "counterpart_id",
+        "reference",
+        "date",
     )
+    if last_run is None:
+        _since = []
+    else:
+        _since = [
+            mo.callout(
+                mo.md(
+                    f"**Since the last run:** {carry.carried} still open (carried over with "
+                    f"their owners and notes), {carry.new} new, {carry.cleared.height} cleared."
+                ),
+                kind="info",
+            )
+        ]
+        if carry.cleared.height:
+            _since.append(
+                mo.ui.table(
+                    carry.cleared.drop("issue_key"),
+                    selection=None,
+                    label="Cleared since the last run",
+                )
+            )
     _rules = [rec.matches.select("rule")]
     if rec.bank is not None:
         _rules.append(rec.bank.matches.select("rule"))
@@ -312,14 +383,22 @@ def _(audit, bank, card, currency, ledger, processor, rec):
                     mo.hstack(
                         [
                             mo.download(
-                                data=work_list(rec.breaks).write_csv().encode(),
+                                data=carry.work_list.write_csv().encode(),
                                 filename="reconciliation-breaks.csv",
                                 mimetype="text/csv",
                                 label="Download work list (CSV, one row per issue)",
-                            )
+                            ),
+                            mo.download(
+                                data=pack.encode(),
+                                filename="reconciliation-close-pack.md",
+                                mimetype="text/markdown",
+                                label="Download close pack (for sign-off)",
+                            ),
                         ],
                         justify="start",
+                        wrap=True,
                     ),
+                    *_since,
                     mo.ui.table(_breaks, page_size=15, selection=None),
                 ]
             ),
