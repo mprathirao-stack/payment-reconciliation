@@ -8,7 +8,7 @@ about a real company's books.
 **Short (one line):**
 > Built an open-source three-way payment reconciliation engine (Python, Polars, DuckDB SQL) that
 > matches processor exports to the general ledger and the bank statement, explains every break and
-> keeps a per-record audit trail; it finds all 120 planted breaks across four test months, with 135
+> keeps a per-record audit trail; it finds all 120 planted breaks across four test months, with 149
 > automated tests in CI.
 
 **Longer (projects section):**
@@ -22,6 +22,8 @@ about a real company's books.
 >   amount when the bank drops the id, with a SQL cash proof (payouts vs ledger cash vs deposits).
 > - Wrote the controls scorecard in SQL (match rate, tie-out, issues by cause and age) over a
 >   one-row-per-record audit trail; shipped it as an in-browser app with CI on two library versions.
+> - Added month-end close support: open breaks carry from run to run with their owner, notes and
+>   days open, and a one-file close pack (with SHA-256 fingerprints of the inputs) for reviewer sign-off.
 
 ## LinkedIn "Featured" blurb
 

@@ -105,3 +105,25 @@ picker and its settings. Choices, with their trade-offs:
   why the value of open issues rises more than the bank fees themselves.
 - *A record can carry a cause on each leg* (a payout booked late in the ledger and missing at the
   bank), so the answer-key check now allows more than one cause per record.
+
+**D13. Open breaks carry over through the work list file, not a database.** A reconciliation is
+run again every close, and a break still open is the same piece of work: it should keep its owner,
+notes and the date it was first flagged. The next run takes last run's work list (the CSV the team
+already passes around) and joins on an `issue_key` of side, kind and record id; the likely cause
+is left out of the key, because a late ledger entry turns "missing in ledger" into "timing" and
+it is still the same item. Each issue gets `first_flagged`, `runs_open` and `days_open`; issues
+no longer open are listed as cleared, with what the team wrote. Trade-offs: no server or storage,
+so it works in the browser demo and leaves nothing behind; but the history is only as good as
+the file the team keeps, and editing `issue_key` by hand breaks the link. The sample shows the
+feature without a second set of files by reconciling the same month as it stood two weeks
+earlier, with its four largest issues assigned to two synthetic owners.
+
+**D14. The close pack is Markdown, and fingerprints the inputs.** Month-end close ends with a
+reviewer signing that the reconciliation was done and the open items are understood. The close
+pack is that evidence in one file, built from the run with nothing typed in: summary, each input
+file's row count and SHA-256, settings, cash proof, issues by cause and age, every open issue
+with its age and owner, what cleared, and blank sign-off lines. The fingerprint is taken of each
+file as the engine read it (written back out as CSV), so the same data gives the same
+fingerprint in the app and the command line. Markdown rather than PDF: no extra library in the
+browser, it pastes into a ticket or wiki, and it diffs between runs; printing it gives the
+binder copy.

@@ -55,6 +55,7 @@ WORK_LIST_COLUMNS = (
     "owner",
     "status",
     "resolution",
+    "issue_key",
 )
 
 BREAK_COLUMNS = (
@@ -220,6 +221,8 @@ def work_list(breaks: pl.DataFrame) -> pl.DataFrame:
 
     ``owner``, ``status`` and ``resolution`` are left blank for the team to fill in, so the file
     can be used to assign and clear breaks until the app has a workflow of its own.
+    ``issue_key`` (side, kind and record id) names the issue from one run to the next, so the
+    next run can carry the team's notes forward (see carryover.py).
     """
     issues = breaks.filter(is_issue(breaks)).sort(
         pl.col("amount_cents").abs(), "record_id", descending=[True, False]
@@ -227,7 +230,7 @@ def work_list(breaks: pl.DataFrame) -> pl.DataFrame:
     return issues.select(
         pl.int_range(1, pl.len() + 1).alias("issue"),
         pl.col("cause").replace(CAUSE_LABELS),
-        (pl.col("amount_cents") / 100).alias("amount"),
+        (pl.col("amount_cents") / 100).round(2).alias("amount"),
         "currency",
         "reference",
         "date",
@@ -237,4 +240,5 @@ def work_list(breaks: pl.DataFrame) -> pl.DataFrame:
         pl.lit("").alias("owner"),
         pl.lit("open").alias("status"),
         pl.lit("").alias("resolution"),
+        pl.concat_str("side", "kind", "record_id", separator=":").alias("issue_key"),
     )

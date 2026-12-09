@@ -17,6 +17,10 @@ def test_app_runs_on_the_sample_and_finds_every_planted_break() -> None:
     assert defs["audit"].height == 821
     assert defs["card"].cash_proof.height == 3
     assert defs["warnings"] == []
+    # The sample compares itself with the same month two weeks earlier.
+    carry = defs["carry"]
+    assert (carry.carried, carry.new, carry.cleared.height) == (26, 4, 4)
+    assert defs["pack"].startswith("# Reconciliation close pack")
 
 
 def test_app_tables_render_when_there_is_nothing_to_clear() -> None:
