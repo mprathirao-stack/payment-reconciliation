@@ -241,7 +241,7 @@ def _classify(
                 text = (
                     f"The bank received {_money(d['amount_cents'], d['currency'])} for payout "
                     f"{p['reference']} of {_money(p['amount_cents'], p['currency'])}: "
-                    f"{diff / 100:+,.2f}. A bank fee or a partial return?"
+                    f"{diff / 100:+,.2f}. Possibly a bank fee or a partial return."
                 )
             add("bank", d, cause, p["record_id"], text)
             add("processor", p, cause, d["record_id"], text)

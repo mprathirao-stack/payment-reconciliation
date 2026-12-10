@@ -23,8 +23,9 @@ computed, on the 32-bit WebAssembly build only. So the scorecard hands DuckDB an
 from plain Python values with a fixed schema; it is slower by a few milliseconds at this size and
 behaves the same everywhere, so the local tests cover the browser path.
 
-**D4. marimo app exported to a static site.** The demo runs fully in the visitor's browser on
-Cloudflare Pages: no server, no cost, no uploaded data ever leaves the browser. Trade-off: the UI
+**D4. marimo app exported to a static site.** The demo is static files served by Cloudflare (an
+assets-only Worker) and runs fully in the visitor's browser: no server code, no
+cost, and no uploaded data ever leaves the browser. Trade-off: the UI
 looks like a notebook app rather than a product; acceptable for v1. The engine ships to the browser as a wheel
 (`scripts/build-site.sh`), so the demo runs the same tested code as the CLI rather than a copy.
 
@@ -60,7 +61,7 @@ currency for the run. USD shows as "$", others by code ("EUR 1,234.50"). A proce
 currencies is shown at face value and labelled "mixed currencies" rather than with a symbol that
 would be wrong for part of the total. The breaks table shows each break's own currency.
 
-**D10. Its own look, one of a family.** The demo used marimo's default theme. It now has its own:
+**D10. A custom theme in the same style as the other demos.** The demo used marimo's default theme. It now has its own:
 a receipt mascot in reading glasses, forest-green ink on ledger paper, and Source Serif 4 (OFL,
 served with the app, licence in `notebooks/public/fonts/`) for headings. The mascot and the
 illustration were made with a local image model and kept as generated (background removed). The
@@ -82,7 +83,7 @@ wait itself is unchanged. Dropping DuckDB and pyarrow for Polars' own SQL would 
 but DuckDB is part of what the project shows, so it stays. The screen is inserted by the build
 script, which fails if marimo's page layout changes and the screen can't be added.
 
-**D12. The bank statement is a third leg, beside the first two, not a rewrite.** v2 follows every
+**D12. The bank statement is added as a third leg, without rewriting the first two.** v2 follows every
 payout to the bank: processor payout → ledger cash (v1) and processor payout → bank deposit (new,
 `bank.py`). The ledger engine and its tests did not change; the bank leg reuses its one-to-one
 picker and its settings. Choices, with their trade-offs:

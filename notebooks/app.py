@@ -363,8 +363,8 @@ def _(audit, bank, card, carry, currency, last_run, ledger, pack, processor, rec
     When a record has several candidates, the closest wins, so duplicates are left over.
 
     **3. Explain what's left.** Each leftover gets a likely cause: timing, FX, amount mismatch,
-    duplicate, missing on either side, or an unbooked fee. These are where an analyst should
-    look first, not a verdict.
+    duplicate, missing on either side, or an unbooked fee. A cause tells an analyst where to
+    look first; a person still confirms it.
 
     **4. Follow the cash to the bank (three-way match).** Each payout should arrive as a bank
     deposit. Deposits that name their payout match by that id; deposits whose id the bank cut
@@ -411,7 +411,7 @@ def _(audit, bank, card, carry, currency, last_run, ledger, pack, processor, rec
                     mo.ui.table(with_money(card.by_cause, currency), selection=None),
                     mo.md("**Open issues by age**"),
                     mo.ui.table(with_money(card.aging, currency), selection=None),
-                    mo.md("**Each side, matched and left over**"),
+                    mo.md("**Matched and left over, by side**"),
                     mo.ui.table(with_money(card.summary, currency), selection=None),
                     mo.md("**Matches by rule**"),
                     mo.ui.table(_matches, selection=None),
