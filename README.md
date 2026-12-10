@@ -6,8 +6,8 @@
 
 Matches a payment processor's export against the general ledger and the bank statement (a
 three-way match), explains every break with a likely cause, and keeps an audit trail of every
-decision. Built for finance operations, payments
-and accounting teams who reconcile card activity at month-end close.
+decision. Built for finance operations, payments and accounting teams who reconcile card
+activity at month-end close.
 
 ![The app on the synthetic sample month: 94.9% of records matched, 30 open issues, all 30 planted mistakes found, and the buttons to download the work list and the close pack for sign-off](docs/img/app.png)
 
@@ -22,8 +22,8 @@ The processor (Stripe, Adyen and the like) and the general ledger never line up 
 Payouts land days after the sale, fees are netted out of deposits and booked as one lump per
 payout, refunds cross periods, and some entries are duplicated, mistyped or never booked. Then the
 cash has to actually reach the bank: deposits arrive late, short by a bank fee, without the payout
-id, or not at all. Every
-unexplained difference slows the close, and auditors want to see how each item was cleared.
+id, or not at all. Every unexplained difference slows the close, and auditors want to see how
+each item was cleared.
 
 This project is the core of that workflow: match what can be matched automatically, explain what
 can't so an analyst knows where to look first, and keep the evidence. It speaks to **technical
@@ -34,9 +34,9 @@ logic, data quality, controls, and audit traceability.
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| **Rules in ordered passes, not ML** (exact → tolerant → fee rollup) | Every match has to be defensible to an auditor; "the model scored it 0.93" isn't. | Fuzzy cases a model might catch become breaks for a person to clear: the safe failure. |
-| **Tolerances are settings** (date window, amount tolerance) | Businesses differ, and the trade-off should be visible, not buried in code. | Loose settings auto-match real mistakes; the app shows this live: at a 10-day window, the sample's three bookings made 8 to 9 days late get "matched" and stop being flagged. |
-| **The bank as a third leg, optional** (payout → ledger cash, payout → bank deposit) | Proves the cash arrived, not just that it was booked; deposits match by payout id, or by amount when the bank dropped the id. | Lines that don't name the processor (rent, payroll) are set aside rather than matched, so a deposit described some other way is set aside too. |
+| **Rules in ordered passes, not ML** (exact → tolerant → fee rollup) | Every match has to be defensible to an auditor; "the model scored it 0.93" isn't. | Fuzzy cases a model might catch become breaks for a person to clear. A missed match costs review time; a wrong match would hide a mistake. |
+| **Tolerances are settings** (date window, amount tolerance) | Businesses accept different limits, and the app should show the effect of each choice. | Loose settings auto-match real mistakes; the app shows this live: at a 10-day window, the sample's three bookings made 8 to 9 days late get "matched" and stop being flagged. |
+| **The bank as a third leg, optional** (payout → ledger cash, payout → bank deposit) | Shows that the cash reached the bank as well as being booked; deposits match by payout id, or by amount when the bank dropped the id. | Lines that don't name the processor (rent, payroll) are set aside rather than matched, so a deposit described some other way is set aside too. |
 | **Synthetic data with planted breaks** | Real payment data is confidential. Planting known mistakes means tests can measure detection exactly. | Real data is messier, so the app also accepts your own CSVs. |
 | **Polars for matching, SQL (DuckDB) for the scorecard** | Polars keeps the matching logic readable; controls are written as SQL because that's how finance-data teams express them. | Two libraries instead of one. |
 | **Open breaks carry over between runs** (keyed on side, kind and record id) | A break open since last close is the same piece of work: it keeps its first-flagged date, owner and notes, and the report says how long it has been open and what cleared since. | The history lives in the work list file the team hands back, not a database, so it is only as complete as the file they keep. |
@@ -48,16 +48,16 @@ The full log, including the browser-specific bugs found and worked around, is in
 
 ## Results (synthetic data)
 
-- **Every planted break found with the right cause:** 120 of 120 across four generated months
-  (30 per month, 3 of each of 10 kinds, on all three sources), with no false alarms. Checked by
-  a test on every commit.
+- **Every planted mistake found with the right cause:** 120 of 120 across four generated months
+  (30 per month, 3 of each of 10 kinds, across processor, ledger and bank), with no false
+  alarms. Checked by a test on every commit.
 - **On the sample month:** 362 of 377 records matched between processor and ledger (227 exact,
-  107 within tolerance, 28 payout fee totals rolled up), and 25 of 31 payouts matched to a bank
+  107 within tolerance, 28 payout fee totals rolled up). 25 of 31 payouts matched to a bank
   deposit (15 by payout id, 10 by amount where the bank dropped the id). **94.9%** of all records
   matched; **30 open issues** remain, each with an explanation such as *"The bank received
   USD 3,343.77 for payout po_0005 of USD 3,358.77: -15.00."*
 - **Cash proof:** payouts $69,920.95, ledger cash $69,920.95, bank deposits $65,348.78. The
-  $4,572.17 gap is exactly the planted bank breaks (missing payouts and bank fees, less the
+  $4,572.17 gap is exactly the planted bank mistakes (missing payouts and bank fees, less the
   unexpected deposits).
 - **Audit trail:** one row for each of the 821 records and statement lines, with the rule or
   cause, the counterpart, the reason and the settings used; 5 non-card bank lines are set aside
@@ -133,7 +133,7 @@ flowchart LR
    owner, status and resolution columns, so a team can share out and clear the breaks today.
 6. **Carry the work forward.** Give the next run last run's work list (`--previous`, or upload
    it in the app) and every issue still open keeps its first-flagged date, owner, status and
-   notes, with how many days and runs it has been open; issues no longer open are listed as
+   notes, with how many days and runs it has been open. Issues no longer open are listed as
    cleared. The sample compares itself with the same month two weeks earlier.
 7. **Hand over a close pack.** One Markdown file for sign-off: the summary, each input file's
    row count and SHA-256, the settings, the cash proof, issues by cause and age, every open
@@ -181,7 +181,7 @@ The full plan is in [`docs/roadmap.md`](docs/roadmap.md).
 
 ## What I'd do differently
 
-- **Check the browser early, with real data.** A one-line smoke test passed in the browser on
+- **Check the browser early, with realistic data.** A one-line smoke test passed in the browser on
   day one; the crash only showed up once text columns went through the full pipeline. Next time
   the first browser check would run a realistic slice of the real workflow.
 - **Pick ids with matching in mind.** A payout's cash and its fee total share an id, which caused
