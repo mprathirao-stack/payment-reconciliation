@@ -25,7 +25,7 @@ evidence of how every item was cleared.
 ## Success metrics
 - On the synthetic data, which has known planted breaks, every planted break is found and labeled
   with its planted cause (measured by a test, reported in the README).
-- A hiring manager can open the live demo and understand a break in under a minute.
+- A first-time visitor can open the live demo and understand a break in under a minute.
 - `uv run pytest` and CI green; runs from a clean clone in one command.
 
 ## Non-goals (v1)

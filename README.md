@@ -26,9 +26,7 @@ id, or not at all. Every unexplained difference slows the close, and auditors wa
 each item was cleared.
 
 This project is the core of that workflow: match what can be matched automatically, explain what
-can't so an analyst knows where to look first, and keep the evidence. It speaks to **technical
-program and product roles in payments, fintech, banking and finance-data platforms**: matching
-logic, data quality, controls, and audit traceability.
+can't so an analyst knows where to look first, and keep the evidence.
 
 ## What I decided
 
@@ -189,8 +187,7 @@ The full plan is in [`docs/roadmap.md`](docs/roadmap.md).
   simpler.
 
 Project docs: [one-pager](docs/prd.md) · [decision log](docs/decisions.md) ·
-[roadmap](docs/roadmap.md) · [build plan](plans/2026-12-02-v1.md) ·
-[résumé and LinkedIn text](docs/resume-and-linkedin.md)
+[roadmap](docs/roadmap.md)
 
 ## License
 
